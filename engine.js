@@ -134,9 +134,11 @@
       eurChg = C.map((x) => { const j = me.get(x.t); if (j === undefined || j < 4) return 0; return (eur15[j].c - eur15[j - 4].c) / eur15[j - 4].c * 100; });
     }
 
-    // Per-candle factor votes
+    // Per-candle factor votes (lite mode only scores the recent candles an alert needs)
     const F = [];
-    for (let i = 0; i < n; i++) {
+    const fStart = o.lite ? Math.max(0, n - 170) : 0;
+    for (let i = 0; i < fStart; i++) F.push(null);
+    for (let i = fStart; i < n; i++) {
       const t = C[i].t, x = C[i];
       const j1 = prevIdx(m60, t, 3600), j4 = prevIdx(m240, t, 14400);
       const vH1 = j1 >= 0 ? emaTrend(h1f[j1], h1s[j1], h1c[j1]) : 0;
@@ -218,7 +220,7 @@
       let tDir = 0, tE = N, tSL = N, tTP = N, tBar = -1, tTime = 0, tConf = N, zoneOn = false, missReason = '';
       let wins = 0, losses = 0, hiW = 0, hiL = 0, loW = 0, loL = 0, sigs = 0, netPct = 0, last = null;
       const marks = [];
-      const start = 60;
+      const start = Math.max(60, fStart);
       for (let i = start; i <= f; i++) {
         const x = C[i], v = F[i], closed = i <= k;
         let tpHit = false, slHit = false;

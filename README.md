@@ -26,3 +26,7 @@ Open the site in **Safari** → **Share** → **Add to Home Screen**.
 - The dollar factor for gold uses Kraken EUR/USD. US yields and silver from the TradingView version are left out.
 
 For learning and paper trading only. Not financial advice.
+
+## Telegram alerts (optional)
+
+`alerts/telegram-worker.js` is a Cloudflare Worker that checks Kraken a minute after every 15m candle closes and messages you on Telegram when Trend Pulse 15 fires or Quick scan gives a grade-A BUY/SELL. It's built from `engine.js` + `alerts/worker-main.js` by `alerts/build.sh`. Rebuild it after changing the engine.
