@@ -22,6 +22,14 @@
   const disp = (x) => x + S.offset;                         // engine price → Kraken price shown to you
   const pxE = () => fin(S.live) ? S.live - S.offset : (S.res ? S.res.C[S.res.f].c : NaN);
   const mmss = (sec) => { sec = Math.max(0, Math.floor(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+  const hhmm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const dur = (sec) => {
+    const m = Math.floor(Math.max(0, sec) / 60);
+    if (m < 1) return 'under 1 min';
+    if (m < 60) return m + ' min';
+    const h = Math.floor(m / 60);
+    return h < 24 ? h + ' h ' + String(m % 60).padStart(2, '0') + ' min' : Math.floor(h / 24) + ' d ' + (h % 24) + ' h';
+  };
   const COL = { up: 'var(--bull)', dn: 'var(--bear)', mu: 'var(--mute)', au: 'var(--gold)', cy: 'var(--cyan)' };
   const HEX = { up: '#00E68A', dn: '#FF4D6D', mu: '#8892A6', au: '#FFC94A', cy: '#22D3EE' };
 
@@ -138,7 +146,8 @@
     ];
     out.innerHTML =
       `<div class="card verdict">${ring(q.conf, HEX[k])}<div><div class="vword" style="color:${COL[k]}">${word}</div>` +
-      `<div class="vsub">${q.reason}</div><span class="chip" style="color:${COL[k]}">GRADE ${q.grade} · ${S.mode.toUpperCase()} MODE</span></div></div>` +
+      `<div class="vsub">${q.reason}</div><span class="chip" style="color:${COL[k]}">GRADE ${q.grade} · ${S.mode.toUpperCase()} MODE</span>` +
+      `<div class="since num" id="qSince"></div></div></div>` +
       `<div class="card rows"><div class="row"><span class="k">Best entry</span><span class="v" id="qEntry"></span></div>` +
       `<div class="row"><span class="k">Valid for</span><span class="v num" id="qValid"></span></div>` +
       `<div class="tiles"><div class="tile"><div class="k">Target</div><div class="v num up">${d ? '+' + q.tpPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.tp)) : 'no trade'}</div></div>` +
@@ -161,7 +170,7 @@
       const lk = t.trendUp ? 'up' : t.trendDn ? 'dn' : 'mu';
       const trig = t.trendUp ? `<span class="up">BUY</span> if a 15m candle closes above` : t.trendDn ? `<span class="dn">SELL</span> if a 15m candle closes below` : 'No 1H trend yet';
       const lvl = t.trendUp ? t.trigHigh : t.trendDn ? t.trigLow : NaN;
-      html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">No trade open · watching for a breakout</div></div>${ring(t.lean, HEX[lk], true)}</div></div>` +
+      html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">No trade open · watching for a breakout</div><div class="since num" id="tSince"></div></div>${ring(t.lean, HEX[lk], true)}</div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${trig}</span><span class="v num">${fmt(disp(lvl))}</span></div>` +
         `<div class="row"><span class="k">1H trend</span><span class="v ${lk}">${t.trendUp ? '▲ Up' : t.trendDn ? '▼ Down' : '—'}</span></div>` +
         `<div class="row"><span class="k">4H trend</span><span class="v ${t.h4 > 0 ? 'up' : t.h4 < 0 ? 'dn' : 'mu'}">${t.h4 > 0 ? '▲ Up' : t.h4 < 0 ? '▼ Down' : 'Mixed'}</span></div>` +
@@ -171,7 +180,7 @@
       const cls = enter ? (t.dir === 1 ? 'buy' : 'sell') : 'miss';
       const word = enter ? (t.dir === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : '✕ MISSED';
       const sub = enter ? 'Entry window open' : `Don't enter · ${t.missReason || 'trade still running'}`;
-      html += `<div class="status ${cls}"><div class="shead"><div><div class="sword" style="color:${enter ? COL[k] : COL.au}">${word}</div><div class="ssub" id="tSub">${sub}</div></div>${ring(t.conf, HEX[enter ? k : 'au'], true)}</div>` +
+      html += `<div class="status ${cls}"><div class="shead"><div><div class="sword" style="color:${enter ? COL[k] : COL.au}">${word}</div><div class="ssub" id="tSub">${sub}</div><div class="since num" id="tSince"></div></div>${ring(t.conf, HEX[enter ? k : 'au'], true)}</div>` +
         `<div class="track"><em style="left:50%"></em><i id="tDot" style="left:50%"></i></div><div class="tlab"><span>STOP</span><span>entry</span><span>TARGET</span></div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${t.dir === 1 ? 'Buy' : 'Sell'} at</span><span class="v num">${fmt(disp(t.entry))}</span></div>` +
         `<div class="row"><span class="k">Take profit</span><span class="v num up">${fmt(disp(t.tp))} · +${t.tpPct.toFixed(2)}%</span></div>` +
@@ -220,6 +229,19 @@
       else { txt = `NOW · ${q.d === 1 ? 'up to' : 'down to'} ${fmt(disp(q.edge))}`; cls = q.d === 1 ? 'up' : 'dn'; }
       qe.textContent = txt; qe.className = 'v num ' + cls;
       qv.textContent = stale ? '0:00' : q.d ? mmss(candleEnd - now) + ' · until candle closes' : 'next reading in ' + mmss(candleEnd - now);
+    }
+
+    // How long the current reading has held
+    const qs = $('#qSince');
+    if (qs) {
+      const word = q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT';
+      qs.textContent = `⏱ ${word} for ${q.streakAtLeast ? 'at least ' : ''}${dur(now - q.streakSince)} · since ${hhmm(q.streakSince)} (${q.streakN} candle${q.streakN === 1 ? '' : 's'})`;
+    }
+    const ts = $('#tSince');
+    if (ts) {
+      const tp = r.tp15, word = tp.state === 'enter' ? (tp.dir === 1 ? 'BUY NOW' : 'SELL NOW') : tp.state === 'missed' ? 'MISSED' : 'WAITING';
+      const pre = tp.sinceAtLeast ? 'at least ' : tp.sinceApprox ? 'about ' : '';
+      ts.textContent = `⏱ ${word} for ${pre}${dur(now - tp.since)} · since ${tp.sinceApprox ? '~' : ''}${hhmm(tp.since)}`;
     }
 
     const t = r.tp15, tc = $('#tCount');

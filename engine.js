@@ -203,7 +203,12 @@
       else if ((v.qRaw > 0 && v.rsi >= 78) || (v.qRaw < 0 && v.rsi <= 22)) reason = 'Too stretched · don’t chase';
       else reason = 'Candle didn’t confirm';
       const a = v.atr14, slMult = 1.2, tpR = 1.5;
+      // How long the same verdict has held: count back over closed candles with the same answer
+      const dirAt = (i) => (F[i] ? (F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0) : null);
+      let s = k;
+      while (s - 1 >= 0 && dirAt(s - 1) === d) s--;
       return {
+        streakN: k - s + 1, streakSince: C[s].t + 900, streakAtLeast: s === 0 || F[s - 1] === null,
         d, conf: v.qConf, grade: grade(v.qConf), lean, reason, thr,
         ref: x.c, atr: a,
         edge: d ? x.c + d * 0.25 * a : N, bail: d ? x.c - d * 0.5 * a : N,
@@ -218,6 +223,7 @@
       const slMult = 3, rr = 1, latePct = 50, maxBars = 4;
       const fee = isGold ? 0.02 : 0.04;
       let tDir = 0, tE = N, tSL = N, tTP = N, tBar = -1, tTime = 0, tConf = N, zoneOn = false, missReason = '';
+      let since = C[Math.max(60, fStart)].t, sinceApprox = false, sinceAtLeast = true;   // when the current state began
       let wins = 0, losses = 0, hiW = 0, hiL = 0, loW = 0, loL = 0, sigs = 0, netPct = 0, last = null;
       const marks = [];
       const start = Math.max(60, fStart);
@@ -235,6 +241,7 @@
             last = { win: tpHit, pct, t: x.t };
             marks.push({ i, type: tpHit ? 'tp' : 'sl', dir: tDir, pct });
             tDir = 0;
+            since = x.t; sinceApprox = true; sinceAtLeast = false;          // hit somewhere inside this candle
           }
         }
         const buySig = closed && tDir === 0 && v.longCond;
@@ -246,12 +253,18 @@
           if (slHit || tpHit || tooLate || expired || tDir === 0) {
             missReason = tooLate ? 'price already ran toward TP' : expired ? 'entry window ended' : '';
             zoneOn = false;
+            if (tDir !== 0) {                                                 // trade still running → MISSED starts now
+              if (expired && !tooLate) { since = tTime + (maxBars + 1) * 900; sinceApprox = false; }
+              else { since = x.t; sinceApprox = true; }
+              sinceAtLeast = false;
+            }
           }
         }
         if (buySig || sellSig) {
           tDir = buySig ? 1 : -1; tE = x.c;
           tSL = x.c - tDir * slMult * v.atr10; tTP = x.c + tDir * slMult * v.atr10 * rr;
           tBar = i; tTime = x.t; tConf = buySig ? v.confUp : v.confDn; missReason = ''; zoneOn = true; sigs++;
+          since = x.t + 900; sinceApprox = false; sinceAtLeast = false;      // signal confirmed when its candle closed
           marks.push({ i, type: 'sig', dir: tDir, conf: tConf });
         }
       }
@@ -265,6 +278,7 @@
         tpPct: Math.abs(tTP - tE) / tE * 100, slPct: Math.abs(tE - tSL) / tE * 100,
         trendUp: vf.stUp, trendDn: vf.stDn, trigHigh: vf.hh, trigLow: vf.ll, lean,
         wins, losses, hiW, hiL, loW, loL, sigs, netPct, last, marks, days: daysCovered, fee, h4: vf.vH4,
+        since, sinceApprox, sinceAtLeast,
       };
     }
   }
