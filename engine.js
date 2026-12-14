@@ -1,0 +1,272 @@
+/* TrendPulse engine — the maths behind both scanners.
+   Ports the TradingView indicators (Pine v6) to JavaScript.
+   Candles: [{t: unixSeconds, o, h, l, c, v}] oldest → newest. The newest one may still be forming. */
+(function (root) {
+  'use strict';
+  const N = NaN;
+  const fin = Number.isFinite;
+  const clamp = (x) => (fin(x) ? Math.max(-1, Math.min(1, x)) : 0);
+
+  // ───── Core indicators (TradingView-style seeding) ─────
+  function sma(src, n) {
+    const out = new Array(src.length).fill(N);
+    let s = 0, cnt = 0;
+    for (let i = 0; i < src.length; i++) {
+      if (!fin(src[i])) { s = 0; cnt = 0; continue; }
+      s += src[i]; cnt++;
+      if (cnt > n) { s -= src[i - n]; cnt = n; }
+      if (cnt === n) out[i] = s / n;
+    }
+    return out;
+  }
+  function smooth(src, n, alpha) {                 // EMA / RMA seeded with an SMA, like ta.ema / ta.rma
+    const out = new Array(src.length).fill(N);
+    const seed = sma(src, n);
+    let prev = N;
+    for (let i = 0; i < src.length; i++) {
+      if (!fin(prev)) { if (fin(seed[i])) prev = seed[i]; out[i] = prev; continue; }
+      prev = fin(src[i]) ? alpha * src[i] + (1 - alpha) * prev : prev;
+      out[i] = prev;
+    }
+    return out;
+  }
+  const ema = (src, n) => smooth(src, n, 2 / (n + 1));
+  const rma = (src, n) => smooth(src, n, 1 / n);
+
+  function trueRange(C) {
+    return C.map((k, i) => i === 0 ? k.h - k.l : Math.max(k.h - k.l, Math.abs(k.h - C[i - 1].c), Math.abs(k.l - C[i - 1].c)));
+  }
+  const atr = (C, n) => rma(trueRange(C), n);
+
+  function rsi(src, n) {
+    const up = src.map((x, i) => i === 0 ? N : Math.max(x - src[i - 1], 0));
+    const dn = src.map((x, i) => i === 0 ? N : Math.max(src[i - 1] - x, 0));
+    const u = rma(up, n), d = rma(dn, n);
+    return u.map((x, i) => !fin(x) || !fin(d[i]) ? N : d[i] === 0 ? 100 : x === 0 ? 0 : 100 - 100 / (1 + x / d[i]));
+  }
+  function macdHist(src) {
+    const f = ema(src, 12), s = ema(src, 26);
+    const line = f.map((x, i) => x - s[i]);
+    const sig = ema(line, 9);
+    return line.map((x, i) => x - sig[i]);
+  }
+  function adx(C, n) {
+    const tr = trueRange(C).map((x, i) => i === 0 ? N : x);
+    const pdm = C.map((k, i) => { if (i === 0) return N; const u = k.h - C[i - 1].h, d = C[i - 1].l - k.l; return u > d && u > 0 ? u : 0; });
+    const mdm = C.map((k, i) => { if (i === 0) return N; const u = k.h - C[i - 1].h, d = C[i - 1].l - k.l; return d > u && d > 0 ? d : 0; });
+    const trur = rma(tr, n), p = rma(pdm, n), m = rma(mdm, n);
+    const dx = trur.map((t, i) => { const pl = 100 * p[i] / t, mi = 100 * m[i] / t, s = pl + mi; return fin(pl) && fin(mi) ? Math.abs(pl - mi) / (s === 0 ? 1 : s) : N; });
+    return rma(dx, n).map((x) => 100 * x);
+  }
+  function supertrend(C, factor, n) {               // returns dir: -1 = up, 1 = down (TradingView convention)
+    const a = atr(C, n);
+    const dir = new Array(C.length).fill(N), st = new Array(C.length).fill(N);
+    let pU = 0, pL = 0, pST = N;
+    for (let i = 0; i < C.length; i++) {
+      const src = (C[i].h + C[i].l) / 2;
+      let U = src + factor * a[i], L = src - factor * a[i];
+      const pc = i > 0 ? C[i - 1].c : N;
+      L = (L > pL || pc < pL) ? L : pL;
+      U = (U < pU || pc > pU) ? U : pU;
+      let d;
+      if (i === 0 || !fin(a[i - 1])) d = 1;
+      else if (pST === pU) d = C[i].c > U ? -1 : 1;
+      else d = C[i].c < L ? 1 : -1;
+      const s = d === -1 ? L : U;
+      dir[i] = d; st[i] = s;
+      pU = fin(U) ? U : 0; pL = fin(L) ? L : 0; pST = s;
+    }
+    return { dir, st };
+  }
+  const emaTrend = (fast, slow, c) => !fin(fast) || !fin(slow) || !fin(c) ? 0 : (fast > slow ? 0.5 : -0.5) + (c > fast ? 0.5 : -0.5);
+
+  // ───── Helpers ─────
+  function indexByTime(C) { const m = new Map(); C.forEach((k, i) => m.set(k.t, i)); return m; }
+  function session(t, isGold) {
+    const d = new Date(t * 1000), h = d.getUTCHours(), w = d.getUTCDay();
+    const goldShut = w === 6 || (w === 0 && h < 22) || (w === 5 && h >= 21);
+    const cryptoWk = w === 6 || w === 0;
+    const lon = h >= 7 && h < 16, ny = h >= 13 && h < 21;
+    const wkd = isGold ? goldShut : cryptoWk;
+    const name = wkd ? 'Weekend' : lon && ny ? 'London + NY' : lon ? 'London' : ny ? 'New York' : 'Asia';
+    const mult = isGold ? (goldShut ? 0.6 : lon && ny ? 1.05 : lon || ny ? 1.0 : 0.85) : (cryptoWk ? 0.85 : lon || ny ? 1.0 : 0.95);
+    return { name, mult, wkd };
+  }
+  const grade = (c) => c >= 75 ? 'A' : c >= 55 ? 'B' : c >= 35 ? 'C' : 'D';
+
+  // ───── Main analysis ─────
+  function analyze(o) {
+    const { c15: C, c60, c240, eur15, market, now } = o;
+    const isGold = market === 'gold';
+    const mode = o.mode || 'Quick';
+    const thr = mode === 'Strict' ? 70 : mode === 'Balanced' ? 55 : 40;
+    const n = C.length;
+    const forming = C[n - 1].t + 900 > now;
+    const k = forming ? n - 2 : n - 1;           // last CLOSED candle
+    const f = n - 1;                              // newest candle (forming or closed)
+
+    const close = C.map((x) => x.c), vol = C.map((x) => x.v || 0);
+    const atr14 = atr(C, 14), atr10 = atr(C, 10);
+    const e9 = ema(close, 9), e21 = ema(close, 21), r14 = rsi(close, 14), hist = macdHist(close);
+    const adx14 = adx(C, 14), volSma = sma(vol, 20);
+
+    // Daily VWAP (UTC day)
+    const vwap = new Array(n).fill(N);
+    let pv = 0, vv = 0, day = -1;
+    for (let i = 0; i < n; i++) {
+      const d = Math.floor(C[i].t / 86400);
+      if (d !== day) { pv = 0; vv = 0; day = d; }
+      pv += (C[i].h + C[i].l + C[i].c) / 3 * vol[i]; vv += vol[i];
+      vwap[i] = vv > 0 ? pv / vv : N;
+    }
+
+    // Higher timeframes: value of the previous CLOSED 1H / 4H candle
+    const h1c = c60.map((x) => x.c), h4c = c240.map((x) => x.c);
+    const h1f = ema(h1c, 20), h1s = ema(h1c, 50), h4f = ema(h4c, 20), h4s = ema(h4c, 50);
+    const st1 = supertrend(c60, 3, 10);
+    const m60 = indexByTime(c60), m240 = indexByTime(c240);
+    const prevIdx = (map, t, sec) => { const j = map.get(t - (t % sec)); return j === undefined ? -1 : j - 1; };
+
+    // Dollar proxy for gold: EUR/USD up = dollar down = good for gold
+    let eurChg = new Array(n).fill(0);
+    if (isGold && eur15 && eur15.length) {
+      const me = indexByTime(eur15);
+      eurChg = C.map((x) => { const j = me.get(x.t); if (j === undefined || j < 4) return 0; return (eur15[j].c - eur15[j - 4].c) / eur15[j - 4].c * 100; });
+    }
+
+    // Per-candle factor votes
+    const F = [];
+    for (let i = 0; i < n; i++) {
+      const t = C[i].t, x = C[i];
+      const j1 = prevIdx(m60, t, 3600), j4 = prevIdx(m240, t, 14400);
+      const vH1 = j1 >= 0 ? emaTrend(h1f[j1], h1s[j1], h1c[j1]) : 0;
+      const vH4 = j4 >= 0 ? emaTrend(h4f[j4], h4s[j4], h4c[j4]) : 0;
+      const stDir = j1 >= 0 ? st1.dir[j1] : N;
+      const stUp = stDir < 0, stDn = stDir > 0;
+      const vFlow = (e9[i] > e21[i] ? 0.5 : -0.5) + (x.c > e9[i] ? 0.5 : -0.5);
+      const vRsi = clamp((r14[i] - 50) / 15);
+      const hs = hist[i], hp = i > 0 ? hist[i - 1] : N;
+      const vMacd = hs > 0 ? (hs > hp ? 1 : 0.3) : hs < 0 ? (hs < hp ? -1 : -0.3) : 0;
+      const vVwap = fin(vwap[i]) && atr14[i] > 0 ? clamp((x.c - vwap[i]) / (0.5 * atr14[i])) : 0;
+      const rng = x.h - x.l, bodyR = rng > 0 ? Math.abs(x.c - x.o) / rng : 0;
+      const pH = i > 0 ? C[i - 1].h : N, pL = i > 0 ? C[i - 1].l : N;
+      const vCdlQ = x.c > x.o ? (bodyR >= 0.5 ? (x.c > pH ? 1 : 0.6) : 0.2) : x.c < x.o ? (bodyR >= 0.5 ? (x.c < pL ? -1 : -0.6) : -0.2) : 0;
+      const vCdlT = x.c > x.o ? (bodyR >= 0.5 ? 1 : 0.3) : x.c < x.o ? (bodyR >= 0.5 ? -1 : -0.3) : 0;
+      const vDxy = isGold ? clamp(eurChg[i] / 0.06) : 0;
+      const ss = session(t, isGold);
+      const vr = volSma[i] > 0 ? vol[i] / volSma[i] : N;
+      const adxM = adx14[i] < 15 ? 0.75 : adx14[i] < 25 ? 0.9 : 1.0;
+      const volM = !fin(vr) ? 1 : vr >= 1.3 ? 1.1 : vr < 0.6 ? 0.9 : 1.0;
+      const q = adxM * volM * ss.mult;
+
+      // Quick score (weights: trend 20, EMA 15, RSI 12, MACD 12, VWAP 10, candle 11, dollar 10 on gold)
+      const vHTF = 0.6 * vH1 + 0.4 * vH4;
+      const qRaw = (20 * vHTF + 15 * vFlow + 12 * vRsi + 12 * vMacd + 10 * vVwap + 11 * vCdlQ + 10 * vDxy) / (isGold ? 90 : 80) * 100;
+      const qConf = Math.min(100, Math.abs(qRaw) * q);
+      const spike = rng > 3 * (fin(atr14[i - 1]) ? atr14[i - 1] : atr14[i]);
+      const wkdBlock = isGold && ss.wkd;
+      const buyOK = qRaw > 0 && qConf >= thr && x.c > x.o && r14[i] < 78 && !spike && !wkdBlock;
+      const sellOK = qRaw < 0 && qConf >= thr && x.c < x.o && r14[i] > 22 && !spike && !wkdBlock;
+
+      // Trend Pulse 15 confidence (weights: 1H ST 15, 4H 10, EMA 12, RSI 10, MACD 10, VWAP 8, breakout 10, candle 10, dollar 8 on gold)
+      const lo = Math.max(0, i - 10);
+      let hh = -Infinity, ll = Infinity;
+      for (let z = lo; z < i; z++) { hh = Math.max(hh, C[z].h); ll = Math.min(ll, C[z].l); }
+      if (i < 10) { hh = N; ll = N; }
+      const a10 = atr10[i];
+      const brkUp = x.c > hh && a10 > 0 ? Math.min(1, (x.c - hh) / (0.5 * a10)) : 0;
+      const brkDn = x.c < ll && a10 > 0 ? Math.min(1, (ll - x.c) / (0.5 * a10)) : 0;
+      const vST = stUp ? 1 : stDn ? -1 : 0;
+      const tRaw = (15 * vST + 10 * vH4 + 12 * vFlow + 10 * vRsi + 10 * vMacd + 8 * vVwap + 10 * (brkUp - brkDn) + 10 * vCdlT + 8 * vDxy) / (isGold ? 93 : 85) * 100;
+      const confUp = Math.min(100, Math.max(0, tRaw * q)), confDn = Math.min(100, Math.max(0, -tRaw * q));
+
+      F.push({ t, vH1, vH4, vHTF, vFlow, vRsi, vMacd, vVwap, vCdl: vCdlQ, vDxy, eurChg: eurChg[i], rsi: r14[i], hist: hs, e9: e9[i], e21: e21[i],
+        vwap: vwap[i], adx: adx14[i], volR: vr, sess: ss, qRaw, qConf, spike, wkdBlock, buyOK, sellOK,
+        stUp, stDn, hh, ll, atr10: a10, atr14: atr14[i], confUp, confDn,
+        longCond: stUp && x.c > hh, shortCond: stDn && x.c < ll });
+    }
+
+    return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim() };
+
+    // ───── Quick scanner: verdict on the last closed candle ─────
+    function quickVerdict() {
+      const v = F[k], x = C[k];
+      const d = v.buyOK ? 1 : v.sellOK ? -1 : 0;
+      const lean = v.qRaw >= 0 ? 'BUY' : 'SELL';
+      let reason;
+      if (d !== 0) reason = 'Confirmed on the last closed candle';
+      else if (v.spike) reason = 'Spike candle · sit this one out';
+      else if (v.wkdBlock) reason = 'Weekend · the gold market is closed';
+      else if (v.qConf < thr) reason = `Leaning ${lean} · needs ${thr}%`;
+      else if ((v.qRaw > 0 && v.rsi >= 78) || (v.qRaw < 0 && v.rsi <= 22)) reason = 'Too stretched · don’t chase';
+      else reason = 'Candle didn’t confirm';
+      const a = v.atr14, slMult = 1.2, tpR = 1.5;
+      return {
+        d, conf: v.qConf, grade: grade(v.qConf), lean, reason, thr,
+        ref: x.c, atr: a,
+        edge: d ? x.c + d * 0.25 * a : N, bail: d ? x.c - d * 0.5 * a : N,
+        tp: d ? x.c + d * slMult * a * tpR : N, sl: d ? x.c - d * slMult * a : N,
+        tpPct: slMult * a * tpR / x.c * 100, slPct: slMult * a / x.c * 100,
+        candleEnd: C[k].t + 1800, f: v,
+      };
+    }
+
+    // ───── Trend Pulse 15: replay the indicator's one-trade-at-a-time logic ─────
+    function tp15Sim() {
+      const slMult = 3, rr = 1, latePct = 50, maxBars = 4;
+      const fee = isGold ? 0.02 : 0.04;
+      let tDir = 0, tE = N, tSL = N, tTP = N, tBar = -1, tTime = 0, tConf = N, zoneOn = false, missReason = '';
+      let wins = 0, losses = 0, hiW = 0, hiL = 0, loW = 0, loL = 0, sigs = 0, netPct = 0, last = null;
+      const marks = [];
+      const start = 60;
+      for (let i = start; i <= f; i++) {
+        const x = C[i], v = F[i], closed = i <= k;
+        let tpHit = false, slHit = false;
+        if (tDir !== 0 && i > tBar) {
+          slHit = tDir === 1 ? x.l <= tSL : x.h >= tSL;
+          tpHit = !slHit && (tDir === 1 ? x.h >= tTP : x.l <= tTP);
+          if (slHit || tpHit) {
+            const pct = (tpHit ? Math.abs(tTP - tE) : -Math.abs(tE - tSL)) / tE * 100 - 2 * fee;
+            const hi = tConf >= 60;
+            if (tpHit) { wins++; hi ? hiW++ : loW++; } else { losses++; hi ? hiL++ : loL++; }
+            netPct += pct;
+            last = { win: tpHit, pct, t: x.t };
+            marks.push({ i, type: tpHit ? 'tp' : 'sl', dir: tDir, pct });
+            tDir = 0;
+          }
+        }
+        const buySig = closed && tDir === 0 && v.longCond;
+        const sellSig = closed && tDir === 0 && v.shortCond && !buySig;
+        if (zoneOn) {
+          const late = tE + (tTP - tE) * latePct / 100;
+          const tooLate = tDir === 1 ? x.h >= late : tDir === -1 ? x.l <= late : false;
+          const expired = i - tBar > maxBars;
+          if (slHit || tpHit || tooLate || expired || tDir === 0) {
+            missReason = tooLate ? 'price already ran toward TP' : expired ? 'entry window ended' : '';
+            zoneOn = false;
+          }
+        }
+        if (buySig || sellSig) {
+          tDir = buySig ? 1 : -1; tE = x.c;
+          tSL = x.c - tDir * slMult * v.atr10; tTP = x.c + tDir * slMult * v.atr10 * rr;
+          tBar = i; tTime = x.t; tConf = buySig ? v.confUp : v.confDn; missReason = ''; zoneOn = true; sigs++;
+          marks.push({ i, type: 'sig', dir: tDir, conf: tConf });
+        }
+      }
+      const vf = F[f];
+      const state = zoneOn ? 'enter' : tDir !== 0 ? 'missed' : 'waiting';
+      const lean = vf.stUp ? vf.confUp : vf.stDn ? vf.confDn : 0;
+      const daysCovered = (C[f].t - C[start].t) / 86400;
+      return {
+        state, dir: tDir, entry: tE, sl: tSL, tp: tTP, conf: tConf, grade: fin(tConf) ? grade(tConf) : '–',
+        late: tE + (tTP - tE) * latePct / 100, missReason, windowEnd: tTime + (maxBars + 1) * 900,
+        tpPct: Math.abs(tTP - tE) / tE * 100, slPct: Math.abs(tE - tSL) / tE * 100,
+        trendUp: vf.stUp, trendDn: vf.stDn, trigHigh: vf.hh, trigLow: vf.ll, lean,
+        wins, losses, hiW, hiL, loW, loL, sigs, netPct, last, marks, days: daysCovered, fee, h4: vf.vH4,
+      };
+    }
+  }
+
+  const api = { analyze, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TPEngine = api;
+})(typeof self !== 'undefined' ? self : this);

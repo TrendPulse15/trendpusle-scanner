@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TrendPulse</title>
+<meta name="description" content="TrendPulse scanner: tap Scan for a BUY, SELL or WAIT reading with a confidence score on Kraken gold and bitcoin, plus Trend Pulse 15 breakout signals.">
+<meta name="theme-color" content="#070A12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TrendPulse">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#070A12;--panel:#0E1422;--panel2:#121A2B;--line:#1C2538;--ink:#E8ECF4;--mute:#8892A6;--bull:#00E68A;--bear:#FF4D6D;--gold:#FFC94A;--cyan:#22D3EE;--dark:#05070D;
+--ui:"Sora",system-ui,-apple-system,"Segoe UI",sans-serif;--num:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui);overflow-x:clip}
+body{min-height:100dvh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+background:radial-gradient(60% 40% at 50% 0%,rgba(34,211,238,.10),transparent 70%),radial-gradient(50% 35% at 100% 60%,rgba(0,230,138,.06),transparent 70%),var(--bg)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums}
+.wrap{max-width:520px;margin:0 auto;padding:12px 16px 28px}
+.up{color:var(--bull)}.dn{color:var(--bear)}.au{color:var(--gold)}.cy{color:var(--cyan)}.mu{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em;font-size:18px}
+.brand img{width:34px;height:34px;border-radius:9px;box-shadow:0 0 18px rgba(34,211,238,.35)}
+.brand small{display:block;font-weight:600;font-size:11px;color:var(--mute);letter-spacing:0}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{padding:8px 14px;border-radius:9px;font-weight:700;font-size:13px;color:var(--mute);min-height:38px}
+.seg button.on{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(34,211,238,.35)}
+.price{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,var(--panel),rgba(14,20,34,.6))}
+.price .lab{font-size:12px;color:var(--mute)}
+.price .px{font-size:30px;font-weight:700;line-height:1.1;letter-spacing:-.01em}
+.live{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.dot.on{background:var(--bull);box-shadow:0 0 10px var(--bull);animation:blink 1.6s infinite}
+@keyframes blink{50%{opacity:.35}}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.tabs button{padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;font-size:14px;color:var(--mute);min-height:46px}
+.tabs button.on{color:var(--ink);border-color:rgba(34,211,238,.55);box-shadow:0 0 0 1px rgba(34,211,238,.25),0 0 22px rgba(34,211,238,.12)}
+.install{display:none;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px dashed rgba(34,211,238,.45);font-size:13px;color:var(--mute)}
+.install.show{display:block}
+</style>
+<header class="top">
+  <div class="brand"><img src="icon-192.png" alt=""><div>TRENDPULSE<small>scanner · 15m</small></div></div>
+  <div class="seg" id="mkt"><button data-m="gold" class="on">GOLD</button><button data-m="btc">BTC</button></div>
+</header>
+<section class="price">
+  <div><div class="lab" id="pxName">Kraken gold · XAU/USD</div><div class="px num" id="px">—</div></div>
+  <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">offline</span></div>
+</section>
+<div class="install" id="install">Install on your iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>.</div>
+<nav class="tabs" id="tabs"><button data-t="quick" class="on">⚡ Quick scan</button><button data-t="tp15">◎ Trend Pulse 15</button></nav>
+
+<style>
+.scanbox{display:grid;place-items:center;padding:8px 0 18px}
+.scan{position:relative;width:176px;height:176px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:26px;letter-spacing:.14em;color:var(--ink);
+background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0 0 1px rgba(34,211,238,.35),0 0 40px rgba(34,211,238,.18),inset 0 0 30px rgba(34,211,238,.10)}
+.scan::before{content:"";position:absolute;inset:-7px;border-radius:50%;padding:3px;background:conic-gradient(from 0deg,var(--cyan),var(--bull),transparent 55%,var(--cyan));
+-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.75;animation:spin 6s linear infinite}
+.scan.busy::before{animation-duration:.8s;opacity:1}
+.scan span small{display:block;font-size:11px;letter-spacing:.06em;color:var(--mute);font-weight:600;margin-top:2px}
+.scan:active{transform:scale(.97)}
+@keyframes spin{to{transform:rotate(1turn)}}
+.card{border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:16px;margin-bottom:12px}
+.verdict{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center}
+.ring{width:108px;height:108px;position:relative}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 24px var(--num)}
+.ring b small{display:block;font:600 11px var(--ui);color:var(--mute);text-align:center;margin-top:-4px}
+.vword{font-size:40px;font-weight:800;line-height:1;letter-spacing:.02em}
+.vsub{margin-top:6px;font-size:13px;color:var(--mute)}
+.chip{display:inline-block;padding:3px 9px;border-radius:999px;font:700 11px var(--ui);letter-spacing:.04em;border:1px solid currentColor;margin-top:8px}
+.rows{display:grid;gap:8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 13px;border-radius:12px;background:var(--panel2)}
+.row .k{color:var(--mute);font-size:13px}
+.row .v{font-weight:700;text-align:right}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.tile{border-radius:14px;padding:12px 14px;background:var(--panel2);border:1px solid var(--line)}
+.tile .k{font-size:12px;color:var(--mute)}
+.tile .v{font:700 24px var(--num);line-height:1.2}
+.tile .s{font-size:12px;color:var(--mute)}
+.stale{display:none;margin-bottom:12px;padding:11px 14px;border-radius:12px;background:rgba(255,201,74,.10);border:1px solid rgba(255,201,74,.45);color:var(--gold);font-size:13px;font-weight:600}
+.stale.show{display:block}
+.idle{text-align:center;color:var(--mute);font-size:14px;padding:6px 10px 2px}
+</style>
+<main>
+<section id="quick">
+  <div class="scanbox"><button class="scan" id="scanBtn" aria-label="Scan now"><span>SCAN<small id="scanSub">tap for a reading</small></span></button></div>
+  <div class="stale" id="qStale">A new candle has closed · tap SCAN for a fresh reading</div>
+  <div id="qOut"><p class="idle">Tap <b>SCAN</b> and the app reads Kraken's live candles, runs the TrendPulse checks and tells you <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> with a confidence score.</p></div>
+</section>
+
+<style>
+.status{border-radius:18px;padding:18px 16px;margin-bottom:12px;border:1px solid var(--line);background:var(--panel)}
+.status.buy{background:linear-gradient(135deg,rgba(0,230,138,.22),rgba(0,230,138,.05));border-color:rgba(0,230,138,.6)}
+.status.sell{background:linear-gradient(135deg,rgba(255,77,109,.22),rgba(255,77,109,.05));border-color:rgba(255,77,109,.6)}
+.status.miss{background:linear-gradient(135deg,rgba(255,201,74,.20),rgba(255,201,74,.04));border-color:rgba(255,201,74,.55)}
+.shead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sword{font-size:30px;font-weight:800;line-height:1.05}
+.ssub{font-size:13px;color:var(--mute);margin-top:6px}
+.mini{width:70px;height:70px}
+.mini b{font-size:17px}
+.track{margin:16px 0 4px;position:relative;height:10px;border-radius:99px;background:linear-gradient(90deg,var(--bear),#3a4256 50%,var(--bull))}
+.track i{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;box-shadow:0 0 12px #fff}
+.track em{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--cyan)}
+.tlab{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
+.rescan{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin-bottom:12px;border-radius:14px;border:1px solid rgba(34,211,238,.5);background:var(--panel);font-weight:700;color:var(--cyan)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--panel2);border-radius:12px;padding:10px;text-align:center}
+.stat .v{font:700 20px var(--num)}
+.stat .k{font-size:11px;color:var(--mute)}
+h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
+</style>
+<section id="tp15" hidden>
+  <button class="rescan" id="scanBtn2">⟳ Scan now</button>
+  <div class="stale" id="tStale">A new candle has closed · tap Scan now to update</div>
+  <div id="tOut"><p class="idle">Tap <b>Scan now</b> to replay Trend Pulse 15 on the latest candles. You'll see whether there's a trade to enter right now, the trigger price to watch, and how the last 7 days went.</p></div>
+</section>
+</main>
+
+<style>
+.chart{position:relative;margin-bottom:12px;border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:10px 4px 6px 10px}
+.chart canvas{display:block;width:100%;height:230px}
+.chart .cap{display:flex;justify-content:space-between;padding:0 10px 4px 2px;font-size:12px;color:var(--mute)}
+details{border:1px solid var(--line);border-radius:18px;background:var(--panel);margin-bottom:12px}
+summary{list-style:none;padding:14px 16px;font-weight:700;display:flex;justify-content:space-between;cursor:pointer;min-height:48px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"＋";color:var(--cyan)}
+details[open] summary::after{content:"－"}
+.why{display:grid;gap:6px;padding:0 12px 12px}
+.why div{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--panel2);font-size:13px}
+.why span:first-child{color:var(--mute)}
+.why b{width:18px;text-align:center}
+.set{display:grid;gap:10px;padding:0 14px 14px}
+.set label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;min-height:44px}
+.sw{appearance:none;width:50px;height:30px;border-radius:99px;background:#2a3346;position:relative;cursor:pointer;flex:none}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+.sw:checked{background:var(--bull)}.sw:checked::after{left:23px}
+footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-height:1.6}
+</style>
+<details id="settings">
+  <summary>Settings</summary>
+  <div class="set">
+    <div><div class="mu" style="font-size:13px;margin-bottom:6px">Quick scan mode (confidence needed for BUY/SELL)</div>
+      <div class="seg" id="mode"><button data-v="Quick" class="on">Quick 40%</button><button data-v="Balanced">Balanced 55%</button><button data-v="Strict">Strict 70%</button></div></div>
+    <label>Auto-scan every time a 15m candle closes (while the app is open)<input type="checkbox" class="sw" id="auto"></label>
+  </div>
+</details>
+<footer>Live data from Kraken. <span id="src"></span><br>For learning and paper trading only. Not financial advice.</footer>
+</div>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
