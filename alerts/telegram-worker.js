@@ -118,7 +118,7 @@
   function analyze(o) {
     const { c15: C, c60, c240, eur15, market, now } = o;
     const isGold = market === 'gold';
-    const isIndex = market === 'nasdaq' || market === 'spx';
+    const isIndex = market === 'spx';
     const kind = isGold ? 'gold' : isIndex ? 'index' : 'crypto';
     const mode = o.mode || 'Quick';
     const thr = mode === 'Strict' ? 70 : mode === 'Balanced' ? 55 : 40;
@@ -310,20 +310,19 @@
 })(typeof self !== 'undefined' ? self : this);
 
 // ═══════════════ TrendPulse Telegram alerts (Cloudflare Worker) ═══════════════
-// Runs a few minutes after every 15m candle closes: minute 1 = gold, 2 = BTC, 3 = Nasdaq 100, 4 = S&P 500.
+// Runs a few minutes after every 15m candle closes: minute 1 = gold, 2 = BTC, 4 = S&P 500.
 // Sends a Telegram message when Trend Pulse 15 fires, or Quick scan gives a grade-A BUY/SELL.
 // Settings live in Cloudflare → your Worker → Settings → Variables and Secrets:
 //   BOT_TOKEN  (secret)  your bot's token from @BotFather
 //   CHAT_ID    (secret)  your Telegram chat ID (the /setup page sends it to you)
 //   QUICK_MIN  (optional) lowest Quick confidence that alerts, default 75. Use 101 to turn Quick alerts off.
-//   MARKETS    (optional) default "gold,btc". All four: "gold,btc,nasdaq,spx"
+//   MARKETS    (optional) default "gold,btc". All three: "gold,btc,spx"
 
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
 const MARKET = {
   gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1' },
   btc: { pair: 'XBTUSD', label: 'BTC', dp: 1, min: '2' },
-  nasdaq: { pair: 'QQQxUSD', ac: 'tokenized_asset', label: 'NASDAQ 100', dp: 2, index: 'PF_US100USD', min: '3' },
   spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', label: 'S&P 500 (SPYx)', dp: 2, min: '4' },
 };
 
@@ -410,8 +409,8 @@ const page = (body) => new Response(`<!DOCTYPE html><meta name="viewport" conten
 export default {
   async scheduled(event, env, ctx) {
     const first = String(event.cron).trim()[0];
-    const market = Object.keys(MARKET).find((k) => MARKET[k].min === first) || 'gold';
-    if (!env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
+    const market = Object.keys(MARKET).find((k) => MARKET[k].min === first);
+    if (!market || !env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
     ctx.waitUntil((async () => {
       const { msgs } = await check(market, env, false);
       for (const text of msgs) await tg(env, env.CHAT_ID, text);

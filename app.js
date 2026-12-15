@@ -8,8 +8,6 @@
     gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD', word: 'gold',
       src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
     btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
-    nasdaq: { pair: 'QQQxUSD', ac: 'tokenized_asset', name: 'Kraken Nasdaq 100 · US100', dp: 2, ws: 'PF_US100USD', word: 'the Nasdaq 100',
-      src: 'Nasdaq signals are worked out on Kraken’s QQQx candles (tokenized Nasdaq 100 fund) and shown in Kraken’s US100 index points.' },
     spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500',
       src: 'S&P 500 signals use Kraken’s SPYx candles (tokenized S&P 500 fund, about the index ÷ 10). Prices are SPYx prices; the % moves match the index.' },
   };
@@ -76,7 +74,7 @@
     render();
   }
 
-  // ───── Live price (gold & Nasdaq: Kraken index price via WebSocket · BTC & S&P: Kraken ticker every 5 s) ─────
+  // ───── Live price (gold: Kraken index price via WebSocket · BTC & S&P: Kraken ticker every 5 s) ─────
   let ws = null, wsTimer = 0, pollTimer = 0;
   function onLive(p) {
     S.live = p; S.liveAt = Date.now();

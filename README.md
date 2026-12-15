@@ -1,6 +1,6 @@
 # TrendPulse Scanner
 
-A phone-first web app that scans Kraken gold, bitcoin, the Nasdaq 100 and the S&P 500 on the 15-minute chart.
+A phone-first web app that scans Kraken gold, bitcoin and the S&P 500 on the 15-minute chart.
 
 - **Quick scan**: tap SCAN for BUY, SELL or WAIT with a confidence %, the best entry, and target/stop as percentages.
 - **Trend Pulse 15**: replays the Trend Pulse 15 breakout rules on the latest candles. It shows whether there's a trade to enter now, the trigger price to watch, and the last 7 days of results.
@@ -23,7 +23,7 @@ Open the site in **Safari** → **Share** → **Add to Home Screen**.
 ## Data notes
 
 - Gold signals are calculated on Kraken's PAXG/USD candles (1 PAXG = 1 oz of gold) because browsers can't read Kraken's gold-futures history directly. Prices are shown in Kraken's gold index price via its live feed.
-- Nasdaq 100 signals use Kraken's tokenized QQQx candles and are shown in Kraken's US100 index points (live via the PF_US100USD index price). S&P 500 signals use Kraken's tokenized SPYx candles and are shown in SPYx prices (Kraken has no S&P 500 index price); the % moves match the index. Both get the US market clock (open, pre-market, after-hours, overnight, weekend).
+- S&P 500 signals use Kraken's tokenized SPYx candles and are shown in SPYx prices (Kraken has no S&P 500 index price); the % moves match the index. It gets the US market clock (open, pre-market, after-hours, overnight, weekend).
 - The dollar factor for gold uses Kraken EUR/USD. US yields and silver from the TradingView version are left out.
 
 For learning and paper trading only. Not financial advice.

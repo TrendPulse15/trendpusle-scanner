@@ -117,7 +117,7 @@
   function analyze(o) {
     const { c15: C, c60, c240, eur15, market, now } = o;
     const isGold = market === 'gold';
-    const isIndex = market === 'nasdaq' || market === 'spx';
+    const isIndex = market === 'spx';
     const kind = isGold ? 'gold' : isIndex ? 'index' : 'crypto';
     const mode = o.mode || 'Quick';
     const thr = mode === 'Strict' ? 70 : mode === 'Balanced' ? 55 : 40;
