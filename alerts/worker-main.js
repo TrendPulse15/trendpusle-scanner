@@ -1,32 +1,34 @@
 
 // ═══════════════ TrendPulse Telegram alerts (Cloudflare Worker) ═══════════════
-// Runs 1 minute after every 15m candle closes (gold), and 2 minutes after (BTC).
+// Runs a few minutes after every 15m candle closes: minute 1 = gold, 2 = BTC, 3 = Nasdaq 100, 4 = S&P 500.
 // Sends a Telegram message when Trend Pulse 15 fires, or Quick scan gives a grade-A BUY/SELL.
 // Settings live in Cloudflare → your Worker → Settings → Variables and Secrets:
 //   BOT_TOKEN  (secret)  your bot's token from @BotFather
 //   CHAT_ID    (secret)  your Telegram chat ID (the /setup page sends it to you)
 //   QUICK_MIN  (optional) lowest Quick confidence that alerts, default 75. Use 101 to turn Quick alerts off.
-//   MARKETS    (optional) default "gold,btc"
+//   MARKETS    (optional) default "gold,btc". All four: "gold,btc,nasdaq,spx"
 
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
 const MARKET = {
-  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2 },
-  btc: { pair: 'XBTUSD', label: 'BTC', dp: 1 },
+  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1' },
+  btc: { pair: 'XBTUSD', label: 'BTC', dp: 1, min: '2' },
+  nasdaq: { pair: 'QQQxUSD', ac: 'tokenized_asset', label: 'NASDAQ 100', dp: 2, index: 'PF_US100USD', min: '3' },
+  spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', label: 'S&P 500 (SPYx)', dp: 2, min: '4' },
 };
 
-async function ohlc(pair, iv, bars) {
+async function ohlc(pair, iv, bars, ac) {
   const since = Math.floor(Date.now() / 1000) - bars * iv * 60;
-  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${iv}&since=${since}`);
+  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${iv}&since=${since}${ac ? '&asset_class=' + ac : ''}`);
   const j = await r.json();
   if (j.error && j.error.length) throw new Error('Kraken: ' + j.error.join(', '));
   const key = Object.keys(j.result).find((k) => k !== 'last');
   return j.result[key].map((a) => ({ t: a[0], o: +a[1], h: +a[2], l: +a[3], c: +a[4], v: +a[6] }));
 }
 
-async function goldIndex() {
+async function indexPrice(product) {
   try {
-    const j = await (await fetch('https://futures.kraken.com/derivatives/api/v3/tickers/PF_XAUUSD')).json();
+    const j = await (await fetch(`https://futures.kraken.com/derivatives/api/v3/tickers/${product}`)).json();
     const p = +(j.ticker.indexPrice || j.ticker.markPrice || j.ticker.last);
     return p > 0 ? p : NaN;
   } catch (e) { return NaN; }
@@ -48,14 +50,14 @@ async function tg(env, chatId, text) {
 async function check(market, env, force) {
   const m = MARKET[market];
   const [c15, c60, c240, eur15] = await Promise.all([
-    ohlc(m.pair, 15, 300), ohlc(m.pair, 60, 300), ohlc(m.pair, 240, 300),
+    ohlc(m.pair, 15, 300, m.ac), ohlc(m.pair, 60, 300, m.ac), ohlc(m.pair, 240, 300, m.ac),
     market === 'gold' ? ohlc('EURUSD', 15, 300).catch(() => []) : Promise.resolve([]),
   ]);
   const now = Math.floor(Date.now() / 1000);
   const r = TPE.analyze({ c15, c60, c240, eur15, market, now, mode: 'Quick', lite: true });
-  let off = 0;
-  if (market === 'gold') { const p = await goldIndex(); if (p > 0) off = p - r.C[r.f].c; }
-  const fmt = (x) => (x + off).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  let scale = 1;
+  if (m.index) { const p = await indexPrice(m.index); if (p > 0) scale = p / r.C[r.f].c; }
+  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
 
@@ -97,7 +99,8 @@ const page = (body) => new Response(`<!DOCTYPE html><meta name="viewport" conten
 
 export default {
   async scheduled(event, env, ctx) {
-    const market = String(event.cron).startsWith('2') ? 'btc' : 'gold';
+    const first = String(event.cron).trim()[0];
+    const market = Object.keys(MARKET).find((k) => MARKET[k].min === first) || 'gold';
     if (!env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
     ctx.waitUntil((async () => {
       const { msgs } = await check(market, env, false);

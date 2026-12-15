@@ -83,7 +83,26 @@
 
   // ───── Helpers ─────
   function indexByTime(C) { const m = new Map(); C.forEach((k, i) => m.set(k.t, i)); return m; }
-  function session(t, isGold) {
+  // US stock-market clock (New York time, with daylight saving)
+  function nyTime(t) {
+    const d = new Date(t * 1000), y = d.getUTCFullYear();
+    const sun = (month, nth) => { const first = new Date(Date.UTC(y, month, 1)).getUTCDay(); return 1 + ((7 - first) % 7) + 7 * (nth - 1); };
+    const dstStart = Date.UTC(y, 2, sun(2, 2), 7) / 1000, dstEnd = Date.UTC(y, 10, sun(10, 1), 6) / 1000;
+    const ny = new Date((t + (t >= dstStart && t < dstEnd ? -4 : -5) * 3600) * 1000);
+    return { w: ny.getUTCDay(), m: ny.getUTCHours() * 60 + ny.getUTCMinutes() };
+  }
+  function session(t, kind) {
+    if (kind === 'index') {
+      const { w, m } = nyTime(t);
+      const wkd = w === 6 || (w === 0 && m < 20 * 60) || (w === 5 && m >= 20 * 60);
+      const open = m >= 570 && m < 960, pre = m >= 240 && m < 570, post = m >= 960 && m < 1200;
+      return wkd ? { name: 'Weekend', mult: 0.6, wkd: true }
+        : open ? { name: 'US market open', mult: 1.05, wkd: false }
+        : pre ? { name: 'Pre-market', mult: 0.9, wkd: false }
+        : post ? { name: 'After-hours', mult: 0.85, wkd: false }
+        : { name: 'Overnight', mult: 0.8, wkd: false };
+    }
+    const isGold = kind === 'gold';
     const d = new Date(t * 1000), h = d.getUTCHours(), w = d.getUTCDay();
     const goldShut = w === 6 || (w === 0 && h < 22) || (w === 5 && h >= 21);
     const cryptoWk = w === 6 || w === 0;
@@ -99,6 +118,8 @@
   function analyze(o) {
     const { c15: C, c60, c240, eur15, market, now } = o;
     const isGold = market === 'gold';
+    const isIndex = market === 'nasdaq' || market === 'spx';
+    const kind = isGold ? 'gold' : isIndex ? 'index' : 'crypto';
     const mode = o.mode || 'Quick';
     const thr = mode === 'Strict' ? 70 : mode === 'Balanced' ? 55 : 40;
     const n = C.length;
@@ -156,7 +177,7 @@
       const vCdlQ = x.c > x.o ? (bodyR >= 0.5 ? (x.c > pH ? 1 : 0.6) : 0.2) : x.c < x.o ? (bodyR >= 0.5 ? (x.c < pL ? -1 : -0.6) : -0.2) : 0;
       const vCdlT = x.c > x.o ? (bodyR >= 0.5 ? 1 : 0.3) : x.c < x.o ? (bodyR >= 0.5 ? -1 : -0.3) : 0;
       const vDxy = isGold ? clamp(eurChg[i] / 0.06) : 0;
-      const ss = session(t, isGold);
+      const ss = session(t, kind);
       const vr = volSma[i] > 0 ? vol[i] / volSma[i] : N;
       const adxM = adx14[i] < 15 ? 0.75 : adx14[i] < 25 ? 0.9 : 1.0;
       const volM = !fin(vr) ? 1 : vr >= 1.3 ? 1.1 : vr < 0.6 ? 0.9 : 1.0;
@@ -167,7 +188,7 @@
       const qRaw = (20 * vHTF + 15 * vFlow + 12 * vRsi + 12 * vMacd + 10 * vVwap + 11 * vCdlQ + 10 * vDxy) / (isGold ? 90 : 80) * 100;
       const qConf = Math.min(100, Math.abs(qRaw) * q);
       const spike = rng > 3 * (fin(atr14[i - 1]) ? atr14[i - 1] : atr14[i]);
-      const wkdBlock = isGold && ss.wkd;
+      const wkdBlock = (isGold || isIndex) && ss.wkd;
       const buyOK = qRaw > 0 && qConf >= thr && x.c > x.o && r14[i] < 78 && !spike && !wkdBlock;
       const sellOK = qRaw < 0 && qConf >= thr && x.c < x.o && r14[i] > 22 && !spike && !wkdBlock;
 
@@ -199,7 +220,7 @@
       let reason;
       if (d !== 0) reason = 'Confirmed on the last closed candle';
       else if (v.spike) reason = 'Spike candle · sit this one out';
-      else if (v.wkdBlock) reason = 'Weekend · the gold market is closed';
+      else if (v.wkdBlock) reason = isGold ? 'Weekend · the gold market is closed' : 'Weekend · the US stock market is closed';
       else if (v.qConf < thr) reason = `Leaning ${lean} · needs ${thr}%`;
       else if ((v.qRaw > 0 && v.rsi >= 78) || (v.qRaw < 0 && v.rsi <= 22)) reason = 'Too stretched · don’t chase';
       else reason = 'Candle didn’t confirm';
@@ -289,33 +310,35 @@
 })(typeof self !== 'undefined' ? self : this);
 
 // ═══════════════ TrendPulse Telegram alerts (Cloudflare Worker) ═══════════════
-// Runs 1 minute after every 15m candle closes (gold), and 2 minutes after (BTC).
+// Runs a few minutes after every 15m candle closes: minute 1 = gold, 2 = BTC, 3 = Nasdaq 100, 4 = S&P 500.
 // Sends a Telegram message when Trend Pulse 15 fires, or Quick scan gives a grade-A BUY/SELL.
 // Settings live in Cloudflare → your Worker → Settings → Variables and Secrets:
 //   BOT_TOKEN  (secret)  your bot's token from @BotFather
 //   CHAT_ID    (secret)  your Telegram chat ID (the /setup page sends it to you)
 //   QUICK_MIN  (optional) lowest Quick confidence that alerts, default 75. Use 101 to turn Quick alerts off.
-//   MARKETS    (optional) default "gold,btc"
+//   MARKETS    (optional) default "gold,btc". All four: "gold,btc,nasdaq,spx"
 
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
 const MARKET = {
-  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2 },
-  btc: { pair: 'XBTUSD', label: 'BTC', dp: 1 },
+  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1' },
+  btc: { pair: 'XBTUSD', label: 'BTC', dp: 1, min: '2' },
+  nasdaq: { pair: 'QQQxUSD', ac: 'tokenized_asset', label: 'NASDAQ 100', dp: 2, index: 'PF_US100USD', min: '3' },
+  spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', label: 'S&P 500 (SPYx)', dp: 2, min: '4' },
 };
 
-async function ohlc(pair, iv, bars) {
+async function ohlc(pair, iv, bars, ac) {
   const since = Math.floor(Date.now() / 1000) - bars * iv * 60;
-  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${iv}&since=${since}`);
+  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${iv}&since=${since}${ac ? '&asset_class=' + ac : ''}`);
   const j = await r.json();
   if (j.error && j.error.length) throw new Error('Kraken: ' + j.error.join(', '));
   const key = Object.keys(j.result).find((k) => k !== 'last');
   return j.result[key].map((a) => ({ t: a[0], o: +a[1], h: +a[2], l: +a[3], c: +a[4], v: +a[6] }));
 }
 
-async function goldIndex() {
+async function indexPrice(product) {
   try {
-    const j = await (await fetch('https://futures.kraken.com/derivatives/api/v3/tickers/PF_XAUUSD')).json();
+    const j = await (await fetch(`https://futures.kraken.com/derivatives/api/v3/tickers/${product}`)).json();
     const p = +(j.ticker.indexPrice || j.ticker.markPrice || j.ticker.last);
     return p > 0 ? p : NaN;
   } catch (e) { return NaN; }
@@ -337,14 +360,14 @@ async function tg(env, chatId, text) {
 async function check(market, env, force) {
   const m = MARKET[market];
   const [c15, c60, c240, eur15] = await Promise.all([
-    ohlc(m.pair, 15, 300), ohlc(m.pair, 60, 300), ohlc(m.pair, 240, 300),
+    ohlc(m.pair, 15, 300, m.ac), ohlc(m.pair, 60, 300, m.ac), ohlc(m.pair, 240, 300, m.ac),
     market === 'gold' ? ohlc('EURUSD', 15, 300).catch(() => []) : Promise.resolve([]),
   ]);
   const now = Math.floor(Date.now() / 1000);
   const r = TPE.analyze({ c15, c60, c240, eur15, market, now, mode: 'Quick', lite: true });
-  let off = 0;
-  if (market === 'gold') { const p = await goldIndex(); if (p > 0) off = p - r.C[r.f].c; }
-  const fmt = (x) => (x + off).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  let scale = 1;
+  if (m.index) { const p = await indexPrice(m.index); if (p > 0) scale = p / r.C[r.f].c; }
+  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
 
@@ -386,7 +409,8 @@ const page = (body) => new Response(`<!DOCTYPE html><meta name="viewport" conten
 
 export default {
   async scheduled(event, env, ctx) {
-    const market = String(event.cron).startsWith('2') ? 'btc' : 'gold';
+    const first = String(event.cron).trim()[0];
+    const market = Object.keys(MARKET).find((k) => MARKET[k].min === first) || 'gold';
     if (!env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
     ctx.waitUntil((async () => {
       const { msgs } = await check(market, env, false);

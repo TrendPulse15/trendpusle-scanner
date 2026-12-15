@@ -3,9 +3,15 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
   const fin = Number.isFinite;
+  // pair = Kraken candles used for the maths · ws = Kraken futures product whose index price is shown live
   const MK = {
-    gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2 },
-    btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1 },
+    gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD', word: 'gold',
+      src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
+    btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
+    nasdaq: { pair: 'QQQxUSD', ac: 'tokenized_asset', name: 'Kraken Nasdaq 100 · US100', dp: 2, ws: 'PF_US100USD', word: 'the Nasdaq 100',
+      src: 'Nasdaq signals are worked out on Kraken’s QQQx candles (tokenized Nasdaq 100 fund) and shown in Kraken’s US100 index points.' },
+    spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500',
+      src: 'S&P 500 signals use Kraken’s SPYx candles (tokenized S&P 500 fund, about the index ÷ 10). Prices are SPYx prices; the % moves match the index.' },
   };
   const store = {
     get(k, d) { try { const v = localStorage.getItem('tp.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -13,14 +19,14 @@
   };
   const S = {
     market: store.get('market', 'gold'), tab: store.get('tab', 'quick'), mode: store.get('mode', 'Quick'), auto: store.get('auto', false),
-    raw: null, res: null, scanning: false, live: NaN, liveAt: 0, offset: 0, offsetFixed: false, lastAuto: 0, err: '',
+    raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
   };
   if (!MK[S.market]) S.market = 'gold';
 
   // ───── Formatting ─────
   const fmt = (x) => fin(x) ? x.toLocaleString('en-US', { minimumFractionDigits: MK[S.market].dp, maximumFractionDigits: MK[S.market].dp }) : '—';
-  const disp = (x) => x + S.offset;                         // engine price → Kraken price shown to you
-  const pxE = () => fin(S.live) ? S.live - S.offset : (S.res ? S.res.C[S.res.f].c : NaN);
+  const disp = (x) => x * S.scale;                          // candle price → Kraken price shown to you
+  const pxE = () => fin(S.live) ? S.live / S.scale : (S.res ? S.res.C[S.res.f].c : NaN);
   const mmss = (sec) => { sec = Math.max(0, Math.floor(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
   const hhmm = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const dur = (sec) => {
@@ -34,8 +40,8 @@
   const HEX = { up: '#00E68A', dn: '#FF4D6D', mu: '#8892A6', au: '#FFC94A', cy: '#22D3EE' };
 
   // ───── Kraken data ─────
-  async function ohlc(pair, iv) {
-    const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${iv}`, { cache: 'no-store' });
+  async function ohlc(pair, iv, ac) {
+    const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${iv}${ac ? '&asset_class=' + ac : ''}`, { cache: 'no-store' });
     if (!r.ok) throw new Error('Kraken answered ' + r.status);
     const j = await r.json();
     if (j.error && j.error.length) throw new Error(j.error.join(', '));
@@ -48,12 +54,12 @@
     S.scanning = true; S.err = ''; busy(true);
     const mk = S.market, m = MK[mk];
     try {
-      const jobs = [ohlc(m.pair, 15), ohlc(m.pair, 60), ohlc(m.pair, 240)];
+      const jobs = [ohlc(m.pair, 15, m.ac), ohlc(m.pair, 60, m.ac), ohlc(m.pair, 240, m.ac)];
       if (mk === 'gold') jobs.push(ohlc('EURUSD', 15).catch(() => []));
       const [c15, c60, c240, eur15] = await Promise.all(jobs);
       if (mk !== S.market) return;
       S.raw = { c15, c60, c240, eur15, market: mk };
-      S.offsetFixed = false;
+      S.scaleFixed = false;
       compute();
     } catch (e) {
       S.err = (e && e.message) || 'network error';
@@ -65,17 +71,16 @@
 
   function compute() {
     S.res = TPEngine.analyze({ ...S.raw, now: Math.floor(Date.now() / 1000), mode: S.mode });
-    S.offset = 0;
-    if (S.market === 'gold' && fin(S.live)) { S.offset = S.live - S.res.C[S.res.f].c; S.offsetFixed = true; }
-    if (S.market === 'btc') S.offsetFixed = true;
+    S.scale = 1; S.scaleFixed = false;
+    if (fin(S.live) && S.live > 0) { S.scale = S.live / S.res.C[S.res.f].c; S.scaleFixed = true; }
     render();
   }
 
-  // ───── Live price (gold: Kraken futures index via WebSocket · BTC: Kraken ticker every 5 s) ─────
+  // ───── Live price (gold & Nasdaq: Kraken index price via WebSocket · BTC & S&P: Kraken ticker every 5 s) ─────
   let ws = null, wsTimer = 0, pollTimer = 0;
   function onLive(p) {
     S.live = p; S.liveAt = Date.now();
-    if (S.market === 'gold' && S.res && !S.offsetFixed) { S.offset = p - S.res.C[S.res.f].c; S.offsetFixed = true; render(); return; }
+    if (S.res && !S.scaleFixed) { S.scale = p / S.res.C[S.res.f].c; S.scaleFixed = true; render(); return; }
     tick();
   }
   function stopLive() {
@@ -84,20 +89,21 @@
   }
   function startLive() {
     stopLive();
-    if (S.market === 'gold') {
+    const mk = S.market, m = MK[mk];
+    if (m.ws) {
       try { ws = new WebSocket('wss://futures.kraken.com/ws/v1'); } catch (e) { return; }
-      ws.onopen = () => ws.send(JSON.stringify({ event: 'subscribe', feed: 'ticker', product_ids: ['PF_XAUUSD'] }));
+      ws.onopen = () => ws.send(JSON.stringify({ event: 'subscribe', feed: 'ticker', product_ids: [m.ws] }));
       ws.onmessage = (ev) => {
-        let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-        if (m.feed === 'ticker' && !m.event && m.product_id === 'PF_XAUUSD') { const p = +(m.index || m.markPrice || m.last); if (p > 0) onLive(p); }
+        let x; try { x = JSON.parse(ev.data); } catch (e) { return; }
+        if (x.feed === 'ticker' && !x.event && x.product_id === m.ws && S.market === mk) { const p = +(x.index || x.markPrice || x.last); if (p > 0) onLive(p); }
       };
-      ws.onclose = () => { if (S.market === 'gold' && !document.hidden) wsTimer = setTimeout(startLive, 3000); };
+      ws.onclose = () => { if (S.market === mk && !document.hidden) wsTimer = setTimeout(startLive, 3000); };
     } else {
       const poll = async () => {
         try {
-          const r = await fetch('https://api.kraken.com/0/public/Ticker?pair=XBTUSD', { cache: 'no-store' });
+          const r = await fetch(`https://api.kraken.com/0/public/Ticker?pair=${m.pair}${m.ac ? '&asset_class=' + m.ac : ''}`, { cache: 'no-store' });
           const j = await r.json(); const k = Object.keys(j.result)[0];
-          if (S.market === 'btc') onLive(+j.result[k].c[0]);
+          if (S.market === mk) onLive(+j.result[k].c[0]);
         } catch (e) { /* try again next round */ }
       };
       poll(); pollTimer = setInterval(poll, 5000);
@@ -355,7 +361,7 @@
   // ───── Render + controls ─────
   function render() {
     $('#pxName').textContent = MK[S.market].name;
-    $('#src').textContent = S.market === 'gold' ? 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' : 'Bitcoin signals use Kraken’s BTC/USD candles.';
+    $('#src').textContent = MK[S.market].src;
     document.querySelectorAll('#mkt button').forEach((b) => b.classList.toggle('on', b.dataset.m === S.market));
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === S.tab));
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.mode));
@@ -370,8 +376,8 @@
     $('#scanBtn2').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
   }
   function idle() {
-    $('#qOut').innerHTML = `<p class="idle">Tap <b>SCAN</b> for a <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> reading on ${S.market === 'gold' ? 'gold' : 'bitcoin'} with a confidence score.</p>`;
-    $('#tOut').innerHTML = `<p class="idle">Tap <b>Scan now</b> to replay Trend Pulse 15 on the latest ${S.market === 'gold' ? 'gold' : 'bitcoin'} candles.</p>`;
+    $('#qOut').innerHTML = `<p class="idle">Tap <b>SCAN</b> for a <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> reading on ${MK[S.market].word} with a confidence score.</p>`;
+    $('#tOut').innerHTML = `<p class="idle">Tap <b>Scan now</b> to replay Trend Pulse 15 on the latest ${MK[S.market].word} candles.</p>`;
   }
 
   $('#scanBtn').addEventListener('click', scan);
@@ -379,7 +385,7 @@
   $('#mkt').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.dataset.m === S.market) return;
     S.market = b.dataset.m; store.set('market', S.market);
-    S.res = null; S.raw = null; S.live = NaN; S.offset = 0; S.err = '';
+    S.res = null; S.raw = null; S.live = NaN; S.scale = 1; S.scaleFixed = false; S.err = '';
     idle(); render(); startLive(); scan();
   });
   $('#tabs').addEventListener('click', (e) => {

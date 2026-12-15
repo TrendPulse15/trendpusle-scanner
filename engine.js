@@ -82,7 +82,26 @@
 
   // ───── Helpers ─────
   function indexByTime(C) { const m = new Map(); C.forEach((k, i) => m.set(k.t, i)); return m; }
-  function session(t, isGold) {
+  // US stock-market clock (New York time, with daylight saving)
+  function nyTime(t) {
+    const d = new Date(t * 1000), y = d.getUTCFullYear();
+    const sun = (month, nth) => { const first = new Date(Date.UTC(y, month, 1)).getUTCDay(); return 1 + ((7 - first) % 7) + 7 * (nth - 1); };
+    const dstStart = Date.UTC(y, 2, sun(2, 2), 7) / 1000, dstEnd = Date.UTC(y, 10, sun(10, 1), 6) / 1000;
+    const ny = new Date((t + (t >= dstStart && t < dstEnd ? -4 : -5) * 3600) * 1000);
+    return { w: ny.getUTCDay(), m: ny.getUTCHours() * 60 + ny.getUTCMinutes() };
+  }
+  function session(t, kind) {
+    if (kind === 'index') {
+      const { w, m } = nyTime(t);
+      const wkd = w === 6 || (w === 0 && m < 20 * 60) || (w === 5 && m >= 20 * 60);
+      const open = m >= 570 && m < 960, pre = m >= 240 && m < 570, post = m >= 960 && m < 1200;
+      return wkd ? { name: 'Weekend', mult: 0.6, wkd: true }
+        : open ? { name: 'US market open', mult: 1.05, wkd: false }
+        : pre ? { name: 'Pre-market', mult: 0.9, wkd: false }
+        : post ? { name: 'After-hours', mult: 0.85, wkd: false }
+        : { name: 'Overnight', mult: 0.8, wkd: false };
+    }
+    const isGold = kind === 'gold';
     const d = new Date(t * 1000), h = d.getUTCHours(), w = d.getUTCDay();
     const goldShut = w === 6 || (w === 0 && h < 22) || (w === 5 && h >= 21);
     const cryptoWk = w === 6 || w === 0;
@@ -98,6 +117,8 @@
   function analyze(o) {
     const { c15: C, c60, c240, eur15, market, now } = o;
     const isGold = market === 'gold';
+    const isIndex = market === 'nasdaq' || market === 'spx';
+    const kind = isGold ? 'gold' : isIndex ? 'index' : 'crypto';
     const mode = o.mode || 'Quick';
     const thr = mode === 'Strict' ? 70 : mode === 'Balanced' ? 55 : 40;
     const n = C.length;
@@ -155,7 +176,7 @@
       const vCdlQ = x.c > x.o ? (bodyR >= 0.5 ? (x.c > pH ? 1 : 0.6) : 0.2) : x.c < x.o ? (bodyR >= 0.5 ? (x.c < pL ? -1 : -0.6) : -0.2) : 0;
       const vCdlT = x.c > x.o ? (bodyR >= 0.5 ? 1 : 0.3) : x.c < x.o ? (bodyR >= 0.5 ? -1 : -0.3) : 0;
       const vDxy = isGold ? clamp(eurChg[i] / 0.06) : 0;
-      const ss = session(t, isGold);
+      const ss = session(t, kind);
       const vr = volSma[i] > 0 ? vol[i] / volSma[i] : N;
       const adxM = adx14[i] < 15 ? 0.75 : adx14[i] < 25 ? 0.9 : 1.0;
       const volM = !fin(vr) ? 1 : vr >= 1.3 ? 1.1 : vr < 0.6 ? 0.9 : 1.0;
@@ -166,7 +187,7 @@
       const qRaw = (20 * vHTF + 15 * vFlow + 12 * vRsi + 12 * vMacd + 10 * vVwap + 11 * vCdlQ + 10 * vDxy) / (isGold ? 90 : 80) * 100;
       const qConf = Math.min(100, Math.abs(qRaw) * q);
       const spike = rng > 3 * (fin(atr14[i - 1]) ? atr14[i - 1] : atr14[i]);
-      const wkdBlock = isGold && ss.wkd;
+      const wkdBlock = (isGold || isIndex) && ss.wkd;
       const buyOK = qRaw > 0 && qConf >= thr && x.c > x.o && r14[i] < 78 && !spike && !wkdBlock;
       const sellOK = qRaw < 0 && qConf >= thr && x.c < x.o && r14[i] > 22 && !spike && !wkdBlock;
 
@@ -198,7 +219,7 @@
       let reason;
       if (d !== 0) reason = 'Confirmed on the last closed candle';
       else if (v.spike) reason = 'Spike candle · sit this one out';
-      else if (v.wkdBlock) reason = 'Weekend · the gold market is closed';
+      else if (v.wkdBlock) reason = isGold ? 'Weekend · the gold market is closed' : 'Weekend · the US stock market is closed';
       else if (v.qConf < thr) reason = `Leaning ${lean} · needs ${thr}%`;
       else if ((v.qRaw > 0 && v.rsi >= 78) || (v.qRaw < 0 && v.rsi <= 22)) reason = 'Too stretched · don’t chase';
       else reason = 'Candle didn’t confirm';
