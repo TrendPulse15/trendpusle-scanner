@@ -37,7 +37,7 @@ For learning and paper trading only. Not financial advice.
 
 ## Notifications: the watcher (Cloudflare Worker)
 
-`alerts/trendpulse-watcher.js` is one file you paste into a free Cloudflare Worker. A few minutes after every 15m candle closes (cron minutes 1 = gold, 2 = BTC, 4 = S&P, 5 = TP 4H gold, 6 = TP 4H BTC) it checks Kraken and sends new BUY/SELL signals (Quick only on the first candle of each run), TP 4H "move your stop" steps and exits, and a heads-up about 75 minutes before US news.
+`alerts/trendpulse-watcher.js` is one file you paste into a free Cloudflare Worker. With one Cron Trigger `* * * * *`, a few minutes after every 15m candle closes (minute 1 = gold, 2 = BTC, 4 = S&P, 5 = TP 4H gold, 6 = TP 4H BTC) it checks Kraken and sends new BUY/SELL signals (Quick only on the first candle of each run), TP 4H "move your stop" steps and exits, and a heads-up about 75 minutes before US news.
 
 - **Phone notifications** (Web Push): bind a KV namespace to the Worker as `TP`. In the app: Settings → Watcher link, then Notifications → pick markets → Turn on. The watcher makes its own signing key on first use (VAPID, kept in KV), encrypts each alert for each phone (RFC 8291 aes128gcm) and sends it through Apple's or Google's push service. On iPhone this needs iOS 16.4+ and the app opened from the Home Screen icon. Tapping a notification opens the app on that market and tab. Only push-service addresses are accepted, up to 10 phones. Tested: an independent library (`http_ece`) decrypts every message and the VAPID signature verifies against the watcher's key.
 - **Telegram** (optional): secrets `BOT_TOKEN` and `CHAT_ID` (open `/setup` after adding the token).

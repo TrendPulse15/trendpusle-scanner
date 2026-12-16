@@ -464,8 +464,8 @@
 })(typeof self !== 'undefined' ? self : this);
 
 // ═══════════════ TrendPulse watcher (Cloudflare Worker) ═══════════════
-// Checks Kraken a few minutes after every 15m candle closes (cron minute 1 = gold, 2 = BTC, 4 = S&P 500,
-// 5 = Trend Pulse 4H gold, 6 = Trend Pulse 4H BTC) and sends alerts: new BUY/SELL signals, TP 4H "move your stop"
+// Checks Kraken a few minutes after every 15m candle closes (needs one Cron Trigger "* * * * *"; minute 1 = gold,
+// 2 = BTC, 4 = S&P 500, 5 = Trend Pulse 4H gold, 6 = Trend Pulse 4H BTC, repeating every 15 minutes) and sends alerts: new BUY/SELL signals, TP 4H "move your stop"
 // steps and exits, and a heads-up before US news. Alerts go to:
 //   • your phones as notifications from the TrendPulse app (needs a KV namespace bound as TP; the app signs up), and/or
 //   • Telegram (optional: secrets BOT_TOKEN and CHAT_ID).
@@ -728,7 +728,11 @@ function marketsFor(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    const first = String(event.cron).trim()[0], now = Math.floor(Date.now() / 1000);
+    // One "* * * * *" trigger is enough: the minute picks the job (1 gold, 2 BTC, 4 S&P, 5 TP 4H gold, 6 TP 4H BTC, then every 15 min).
+    // Separate triggers like "1-59/15 * * * *" still work too: their first digit picks the job.
+    const cron = String(event.cron).trim(), now = Math.floor(Date.now() / 1000);
+    const first = cron[0] === '*' ? ({ 1: '1', 2: '2', 4: '4', 5: '5', 6: '6' })[new Date(event.scheduledTime || Date.now()).getUTCMinutes() % 15] : cron[0];
+    if (!first) return;
     ctx.waitUntil((async () => {
       const subs = await readSubs(env);
       const wantTg = (mk) => tgOn(env) && marketsFor(env).includes(mk);
