@@ -936,6 +936,84 @@
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { const d = e.data || {}; if (d.type === 'open') { closeChart(); helpOpen(false); openFrom(d.market, d.tab); } });
 
+  // ───── Trade calculator (🧮): gold or BTC, size in coins or USD, TP / SL in %, result after fees ─────
+  const CK = { gold: { name: 'Gold', unit: 'oz', dp: 2, qdp: 3, fee: 0.02, fut: 'PF_XAUUSD', spot: 'PAXGUSD' }, btc: { name: 'BTC', unit: 'BTC', dp: 1, qdp: 5, fee: 0.04, fut: 'PF_XBTUSD', spot: 'XBTUSD' } };
+  const C0 = Object.assign({ mk: 'gold', dir: 1, unit: 'coin', size: '', tp: '', sl: '', entry: {} }, store.get('calc', {}));
+  const money = (x) => (x < 0 ? '−' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pxf = (x, dp) => x.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  function cSave() { store.set('calc', C0); }
+  async function cLivePrice(mk) {
+    const k = CK[mk];
+    if (mk === S.market && fin(S.live) && Date.now() - S.liveAt < 20000) return { p: S.live, note: S.feed === 'fut' || MK[mk].ws ? 'Kraken live price' : 'Kraken live price' };
+    if (S.watch) { try { const c = await futC('spot', k.fut, '15m', 900, 2); return { p: c[c.length - 1].c, note: `Kraken ${k.fut} index price` }; } catch (e) { /* fall back to spot */ } }
+    const r = await fetch(`https://api.kraken.com/0/public/Ticker?pair=${k.spot}`, { cache: 'no-store' });
+    const j = await r.json(), v = j.result[Object.keys(j.result)[0]];
+    return { p: +v.c[0], note: mk === 'gold' ? 'Kraken PAXG price (real gold is usually within 0.2%)' : 'Kraken BTC price' };
+  }
+  async function cFillLive() {
+    const mk = C0.mk; $('#cLiveNote').textContent = 'Getting the live price…';
+    try {
+      const { p, note } = await cLivePrice(mk);
+      if (C0.mk !== mk) return;
+      C0.entry[mk] = +p.toFixed(CK[mk].dp); $('#cEntry').value = C0.entry[mk]; $('#cLiveNote').textContent = note; cSave(); cCalc();
+    } catch (e) { $('#cLiveNote').textContent = 'Couldn’t get the live price. Type it in.'; }
+  }
+  function cUI() {
+    const k = CK[C0.mk];
+    document.querySelectorAll('#cMk button').forEach((b) => b.classList.toggle('on', b.dataset.m === C0.mk));
+    document.querySelectorAll('#cDir button').forEach((b) => b.classList.toggle('on', +b.dataset.d === C0.dir));
+    document.querySelectorAll('#cUnit button').forEach((b) => { b.classList.toggle('on', b.dataset.u === C0.unit); if (b.dataset.u === 'coin') b.textContent = k.unit; });
+    $('#cEntry').value = C0.entry[C0.mk] || ''; $('#cSize').value = C0.size; $('#cTp').value = C0.tp; $('#cSl').value = C0.sl;
+    $('#cSize').placeholder = C0.unit === 'usd' ? 'e.g. 1000' : C0.mk === 'gold' ? 'e.g. 0.5' : 'e.g. 0.01';
+    cCalc();
+  }
+  function cCalc() {
+    const k = CK[C0.mk], e = +C0.entry[C0.mk], sz = +C0.size, tp = +C0.tp, sl = +C0.sl, d = C0.dir, f = k.fee / 100;
+    const out = $('#cOut');
+    if (!(e > 0)) { $('#cSizeNote').textContent = ''; out.innerHTML = '<p class="cnote">Enter the entry price (or tap ↻ Live).</p>'; return; }
+    const qty = C0.unit === 'usd' ? sz / e : sz, notional = qty * e;
+    $('#cSizeNote').textContent = sz > 0 ? (C0.unit === 'usd' ? `= ${pxf(qty, k.qdp)} ${k.unit}` : `= ${money(notional)}`) : '';
+    if (!(sz > 0)) { out.innerHTML = '<p class="cnote">Enter your position size.</p>'; return; }
+    if (!(tp > 0) && !(sl > 0)) { out.innerHTML = '<p class="cnote">Enter your take profit and stop loss in %.</p>'; return; }
+    const side = (px) => notional * f + qty * px * f;                        // fees in and out
+    const tpPx = e * (1 + d * tp / 100), slPx = e * (1 - d * sl / 100);
+    const win = tp > 0 ? qty * (tpPx - e) * d - side(tpPx) : NaN, loss = sl > 0 ? qty * (slPx - e) * d - side(slPx) : NaN;
+    let html = '<div class="cres">';
+    if (tp > 0) html += `<div class="cbox win"><div class="sub">✓ If take profit hits at ${pxf(tpPx, k.dp)}</div><div class="big ${win >= 0 ? 'up' : 'dn'}">${win >= 0 ? '+' : ''}${money(win)}</div><div class="sub">after ${money(side(tpPx))} fees</div></div>`;
+    if (sl > 0) html += `<div class="cbox loss"><div class="sub">✕ If stop loss hits at ${pxf(slPx, k.dp)}</div><div class="big dn">${money(loss)}</div><div class="sub">after ${money(side(slPx))} fees</div></div>`;
+    html += '</div><div class="cnote">';
+    if (tp > 0 && sl > 0 && win > 0) {
+      const be = -loss / (win - loss) * 100;
+      html += `Reward : risk <b>1 : ${(win / -loss).toFixed(2)}</b> after fees · you need to win <b>${be.toFixed(0)}%</b> of trades like this to break even.<br>`;
+    } else if (tp > 0 && !(win > 0)) html += '<b class="dn">The target is too close: fees eat the whole win.</b><br>';
+    html += `${C0.dir === 1 ? 'Buy' : 'Sell'} ${pxf(qty, k.qdp)} ${k.unit} (${money(notional)}) at ${pxf(e, k.dp)} · fees ${k.fee}% per side.`;
+    if (sl > 0) {
+      if (S.lost.d !== utcDay()) S.lost = { d: utcDay(), usd: 0 };
+      const room = Math.max(0, S.risk.limit - S.lost.usd), L = -loss;
+      html += `<br>${L > room ? `<b class="dn">⚠️ A stop-out (${money(L)}) is more than the ${money(room)} you have left of today’s ${money(S.risk.limit)} limit.</b>` : `A stop-out uses ${(L / Math.max(S.risk.limit, 1e-9) * 100).toFixed(0)}% of your ${money(S.risk.limit)} daily limit${S.lost.usd ? ` (${money(room)} left today)` : ''}.`}`;
+    }
+    out.innerHTML = html + '</div>';
+  }
+  function calcOpen(on) {
+    $('#calc').hidden = !on; document.body.style.overflow = on ? 'hidden' : '';
+    if (on) { if (!C0.entry[C0.mk] && S.market === C0.mk && fin(S.live)) C0.entry[C0.mk] = +S.live.toFixed(CK[C0.mk].dp); cUI(); if (!C0.entry[C0.mk]) cFillLive(); }
+  }
+  $('#calcBtn').addEventListener('click', () => { if (S.market !== 'spx' && C0.mk !== S.market && !C0.size) C0.mk = S.market; calcOpen(true); });
+  $('#calcClose').addEventListener('click', () => calcOpen(false));
+  $('#calc').addEventListener('click', (e) => { if (e.target.id === 'calc') calcOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#calc').hidden) calcOpen(false); });
+  $('#cMk').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; C0.mk = b.dataset.m; cSave(); cUI(); if (!C0.entry[C0.mk]) cFillLive(); });
+  $('#cDir').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; C0.dir = +b.dataset.d; cSave(); cUI(); });
+  $('#cUnit').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || b.dataset.u === C0.unit) return;
+    const ep = +C0.entry[C0.mk], sz = +C0.size;                          // keep the same position when switching units
+    if (ep > 0 && sz > 0) C0.size = b.dataset.u === 'usd' ? +(sz * ep).toFixed(2) : +(sz / ep).toFixed(CK[C0.mk].qdp);
+    C0.unit = b.dataset.u; cSave(); cUI();
+  });
+  $('#cLive').addEventListener('click', cFillLive);
+  [['#cEntry', (v) => { C0.entry[C0.mk] = v; }], ['#cSize', (v) => { C0.size = v; }], ['#cTp', (v) => { C0.tp = v; }], ['#cSl', (v) => { C0.sl = v; }]]
+    .forEach(([id, set]) => $(id).addEventListener('input', (e) => { set(e.target.value); cSave(); cCalc(); }));
+
   // ───── Render + controls ─────
   function render() {
     $('#pxName').textContent = MK[S.market].name + (S.feed === 'fut' ? ' · futures' : '');

@@ -63,6 +63,15 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .nbox{display:grid;gap:10px;margin-top:6px;padding:14px;border-radius:14px;border:1px solid rgba(34,211,238,.35);background:rgba(34,211,238,.05)}
 .ntitle{font-weight:800;font-size:15px}.nrow{display:flex;gap:8px;flex-wrap:wrap}.nrow .rbtn{flex:1;padding:0 12px}.wrow .rbtn{flex:none;padding:0 16px}.wmsg{font-size:12px;line-height:1.4}
 .helpbtn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--cyan);font:800 18px var(--ui);flex:none}
+.topbtns{display:flex;gap:8px;flex:none}#calcBtn{font-size:17px;color:var(--ink)}
+.cgrid{display:grid;gap:12px;padding:4px 0 8px}.cseg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}.cseg button{padding:10px 4px;font-weight:800}
+.cf{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--mute)}.cf input{width:100%;min-width:0;min-height:46px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:700 17px var(--num)}
+.cf small{font-weight:500;font-size:12px}.crow{display:flex;gap:8px;align-items:center}.crow .rbtn{flex:none;min-height:46px;padding:0 12px}
+.cunit{flex:none;display:flex}.cunit button{padding:0 12px;min-height:46px}.c2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cres{display:grid;gap:8px}.cbox{padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--panel2)}
+.cbox .big{font:800 24px var(--num)}.cbox .sub{font-size:12px;color:var(--mute);margin-top:2px}
+.cbox.win{border-color:rgba(0,230,138,.45);background:rgba(0,230,138,.07)}.cbox.loss{border-color:rgba(255,77,109,.5);background:rgba(255,77,109,.08)}
+.cnote{font-size:12px;color:var(--mute);line-height:1.5}
 .hlist{display:grid;gap:6px;margin-top:10px}
 .hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);font-size:14px}
 .hrow .hr{text-align:right;flex:none;white-space:nowrap}.ht{font-size:12px;color:var(--mute);margin-top:2px}
@@ -91,7 +100,7 @@ footer a{color:var(--cyan)}
 </style>
 <header class="top">
   <div class="brand"><img src="icon-192.png" alt=""><div>TRENDPULSE<small>scanner · 15m</small></div></div>
-  <button class="helpbtn" id="helpBtn" aria-label="How to read this">?</button>
+  <div class="topbtns"><button class="helpbtn" id="calcBtn" aria-label="Trade calculator">🧮</button><button class="helpbtn" id="helpBtn" aria-label="How to read this">?</button></div>
 </header>
 <div class="mkts" id="mkt"><button data-m="gold" class="on">GOLD</button><button data-m="btc">BTC</button><button data-m="spx">S&amp;P 500</button></div>
 <section class="price">
@@ -287,6 +296,20 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
   <div id="fcChart"></div>
   <div class="fc-foot"><span id="fcNote"></span><button class="rbtn" id="fcFit">Latest</button></div>
 </div>
+<div class="sheet" id="calc" hidden role="dialog" aria-modal="true" aria-labelledby="calcTitle">
+<div class="sheet-in">
+<div class="sheet-head"><h2 id="calcTitle">🧮 Trade calculator</h2><button id="calcClose" aria-label="Close">✕</button></div>
+<div class="cgrid">
+  <div class="seg cseg" id="cMk"><button data-m="gold">Gold</button><button data-m="btc">BTC</button></div>
+  <div class="seg cseg" id="cDir"><button data-d="1">▲ Buy</button><button data-d="-1">▼ Sell</button></div>
+  <label class="cf">Entry price<div class="crow"><input id="cEntry" type="number" inputmode="decimal" step="any"><button class="rbtn" id="cLive" type="button">↻ Live</button></div><small id="cLiveNote" class="mu"></small></label>
+  <label class="cf">Position size<div class="crow"><input id="cSize" type="number" inputmode="decimal" step="any" min="0"><div class="seg cunit" id="cUnit"><button data-u="coin">oz</button><button data-u="usd">USD</button></div></div><small id="cSizeNote" class="mu"></small></label>
+  <div class="c2"><label class="cf">Take profit %<input id="cTp" type="number" inputmode="decimal" step="any" min="0" placeholder="e.g. 1"></label>
+  <label class="cf">Stop loss %<input id="cSl" type="number" inputmode="decimal" step="any" min="0" placeholder="e.g. 0.5"></label></div>
+  <div id="cOut"></div>
+</div>
+</div>
+</div>
 <div class="sheet" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
 <div class="sheet-in">
 <div class="sheet-head"><h2 id="helpTitle">How to read TrendPulse</h2><button id="helpClose" aria-label="Close">✕</button></div>
@@ -328,6 +351,9 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 
 <h4>Colours and labels</h4>
 <p><b class="up">Green</b> = up / win, <b class="dn">red</b> = down / loss, <b class="au">yellow</b> = careful. A green box under a signal means that setting made money on months of data it was never tuned on; a yellow "practice only" box means it didn't beat the fees.</p>
+
+<h4>🧮 Trade calculator</h4>
+<p>The 🧮 button (top right) works out a trade by hand for gold or BTC: pick Buy or Sell, the entry price (↻ Live fills in Kraken's price), your position size in coins or dollars, and take profit and stop loss in %. It shows what you'd win at the target and lose at the stop, after Kraken Prop fees, plus how often you'd need to win to break even and how the loss compares with your daily limit.</p>
 
 <h4>Risk &amp; position size</h4>
 <p>Enter how many dollars you risk per trade, your daily loss limit (Kraken Prop: 3% of the starting balance) and today's losses. Every BUY/SELL then shows how much to buy or sell so a stop-out costs exactly your risk, fees included, and warns you before you break the daily limit.</p>

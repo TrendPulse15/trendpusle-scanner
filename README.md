@@ -8,6 +8,7 @@ A phone-first web app that scans Kraken gold, bitcoin and the S&P 500 on the 15-
 
 - **History**: every signal the rules gave on the recent candles with ✓/✕ and its result in R after fees (Quick: first candle of each BUY/SELL run; TP15; TP 4H), filterable by brain.
 - **Full chart**: tap ⤢ on any mini chart (or in History) for a full-screen candlestick chart: pinch or scroll to zoom, drag to move, hold for a candle's prices, 15m / 1H / 4H / 1D, your entry, target, stop and ladder steps as lines, past signals as arrows with their result, and the newest candle moving with the live price. Built with TradingView Lightweight Charts™ (Apache 2.0, `lib/`).
+- **Trade calculator** (🧮, top right): gold or BTC, Buy or Sell, entry (live price button), position size in coins or USD, take profit and stop loss in % → win and loss after Kraken fees, reward:risk, break-even win rate, and the loss against your daily limit.
 - **Extras**: the verdict animates in after each scan, a chime (and a buzz on Android) plays once for each new BUY/SELL while the app is open (Settings → Sound), and the **?** button opens a "How to read this" guide to every part of the app.
 - **US news pause**: a banner shows the next US inflation (CPI), jobs report or Fed rate decision in your local time. New 15m signals (Quick and TP15) pause from 1 h before to 1 h after each release; TP 4H keeps running.
 
