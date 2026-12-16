@@ -418,13 +418,14 @@
 //   CHAT_ID    (secret)  your Telegram chat ID (the /setup page sends it to you)
 //   QUICK_MIN  (optional) lowest Quick confidence that alerts, default 75. Use 101 to turn Quick alerts off.
 //   MARKETS    (optional) default "gold,btc". All three: "gold,btc,spx"
+//   RISK_USD   (optional) $ you risk per trade, used for the size in each alert. Default 20.
 
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
 const MARKET = {
-  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1', edge: true },
-  btc: { pair: 'XBTUSD', label: 'BTC', dp: 1, min: '2' },
-  spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', label: 'S&P 500 (SPYx)', dp: 2, min: '4' },
+  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1', edge: true, unit: 'oz', qdp: 3, fee: 0.02 },
+  btc: { pair: 'XBTUSD', label: 'BTC', dp: 1, min: '2', unit: 'BTC', qdp: 4, fee: 0.04 },
+  spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', label: 'S&P 500 (SPYx)', dp: 2, min: '4', unit: 'SPYx', qdp: 2, fee: 0.04 },
 };
 
 async function ohlc(pair, iv, bars, ac) {
@@ -482,7 +483,7 @@ async function check(market, env, force) {
       `Entry: <b>${fmt(t.entry)}</b>  · enter within 60 min\n` +
       `Take profit: ${fmt(t.tp)}  (+${t.tpPct.toFixed(2)}%)\n` +
       `Stop loss: ${fmt(t.sl)}  (−${t.slPct.toFixed(2)}%)\n` +
-      `Too late past: ${fmt(t.late)}` + tag);
+      `Too late past: ${fmt(t.late)}` + sizeLine(m, env, t.entry * scale, t.sl * scale) + tag);
   }
 
   // Quick scan: only strong (grade A by default) BUY/SELL on the candle that just closed
@@ -493,7 +494,7 @@ async function check(market, env, force) {
     msgs.push(`⚡ <b>QUICK ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  score ${Math.round(q.conf)} (${q.grade})\n` + wcl +
       `Best entry: ${buy ? 'up to' : 'down to'} <b>${fmt(q.edge)}</b>  · valid until the next candle closes\n` +
       `Target: +${q.tpPct.toFixed(2)}% (${fmt(q.tp)})\n` +
-      `Stop: −${q.slPct.toFixed(2)}% (${fmt(q.sl)})\nIf neither is hit, close after ${q.holdH} hours.` + tag);
+      `Stop: −${q.slPct.toFixed(2)}% (${fmt(q.sl)})\nIf neither is hit, close after ${q.holdH} hours.` + sizeLine(m, env, q.ref * scale, q.sl * scale) + tag);
   }
 
   const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} (score ${Math.round(q.conf)}${q.wc ? ', ' + q.wc.p.toFixed(0) + '% win chance' : ''}) · ` +
@@ -522,7 +523,7 @@ async function checkV3(market, env, force) {
         `Entry: <b>${fmt(e.e)}</b> · within 4 hours, not past ${fmt(late)}\n` +
         `Stop: ${fmt(e.sl)} (−${pc(e.sl, e.e)})\nTarget (5R): ${fmt(e.tp)} (+${pc(e.tp, e.e)})\n` +
         `Stop ladder: at ${fmt(e.e + e.d * 1.5 * risk)} → stop to ${fmt(e.e + e.d * 0.5 * risk)}` +
-        (v.track ? `\nWin chance ${v.track.p.toFixed(0)}% · ${v.track.n} past trades averaged +${v.track.avgR.toFixed(2)}R` : ''));
+        (v.track ? `\nWin chance ${v.track.p.toFixed(0)}% · ${v.track.n} past trades averaged +${v.track.avgR.toFixed(2)}R` : '') + sizeLine(m, env, e.e * scale, e.sl * scale));
     } else if (e.type === 'step') {
       msgs.push(`🪜 <b>TP 4H · ${m.label} ${side(e.d)}</b>: step ${e.step} of 3 reached.\nMove your stop to <b>${fmt(e.sl)}</b> (locks +${e.lockR}R).`);
     } else if (e.type === 'exit') {
@@ -533,6 +534,14 @@ async function checkV3(market, env, force) {
   const status = `<b>${m.label} TP 4H</b>: ` + (v.state === 'waiting' ? 'waiting for a signal' :
     `${side(tr.d)} ${v.state === 'enter' ? 'entry window open' : 'running'} · stop ${fmt(tr.sl)} · target ${fmt(tr.tp)}`);
   return { msgs: force && !msgs.length ? [] : msgs, status };
+}
+
+// Position size so that a stop-out costs exactly the risk, Kraken fees included
+function sizeLine(m, env, entry, stop) {
+  const risk = +(env.RISK_USD || 20), fee = m.fee / 100, dist = Math.abs(entry - stop);
+  if (!(risk > 0) || !(dist > 0)) return '';
+  const qty = risk / (dist + fee * (entry + stop));
+  return `\nSize at $${risk} risk: <b>${qty.toFixed(m.qdp)} ${m.unit}</b> (≈ $${Math.round(qty * entry).toLocaleString('en-US')} position)`;
 }
 
 function marketsFor(env) {

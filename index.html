@@ -88,6 +88,18 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 .vword{font-size:40px;font-weight:800;line-height:1;letter-spacing:.02em}
 .vsub{margin-top:6px;font-size:13px;color:var(--mute)}
 .since{margin-top:8px;font-size:12px;color:var(--cyan);font-weight:700}
+.size{margin-top:10px;padding:12px 14px;border-radius:14px;background:rgba(34,211,238,.07);border:1px solid rgba(34,211,238,.4)}
+.size.warn{background:rgba(255,201,74,.08);border-color:rgba(255,201,74,.5)}
+.size.bad{background:rgba(255,77,109,.10);border-color:rgba(255,77,109,.55);color:var(--bear);font-size:13px}
+.szk{font-size:12px;color:var(--mute)}
+.szv{font-size:22px;font-weight:700;color:var(--cyan);margin:2px 0}
+.szs{font-size:12px;line-height:1.5;margin-top:2px}
+.rsum{font-size:13px;line-height:1.5;padding:10px 12px;border-radius:10px;background:var(--panel2)}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.set .fields label{display:grid;gap:4px;font-size:12px;color:var(--mute);justify-content:stretch;min-height:0}
+.fields input{font:600 16px var(--num);color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:100%}
+.fields input:focus{outline:2px solid var(--cyan);outline-offset:1px}
+.rbtn{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:700;font-size:13px}
 .wcline{margin-top:10px;font-size:12px;line-height:1.5;color:var(--ink)}
 .edge{margin-top:10px;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600;line-height:1.45}
 .edge.ok{background:rgba(0,230,138,.10);border:1px solid rgba(0,230,138,.45);color:var(--bull)}
@@ -176,6 +188,28 @@ details[open] summary::after{content:"－"}
 .sw:checked{background:var(--bull)}.sw:checked::after{left:23px}
 footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-height:1.6}
 </style>
+<details id="riskBox">
+  <summary>Risk &amp; position size</summary>
+  <div class="set">
+    <div class="rsum" id="riskSum"></div>
+    <div class="fields">
+      <label>Risk per trade ($)<input id="rUsd" type="number" inputmode="decimal" min="0" step="1"></label>
+      <label>Daily loss limit ($)<input id="rLimit" type="number" inputmode="decimal" min="0" step="1"></label>
+      <label>Account size ($)<input id="rAcct" type="number" inputmode="decimal" min="0" step="100"></label>
+      <label>Lost so far today ($)<input id="rLost" type="number" inputmode="decimal" min="0" step="1" placeholder="0"></label>
+    </div>
+    <button class="rbtn" id="rReset">New day: reset today's losses</button>
+    <div class="mu" style="font-size:12px">Kraken Prop's daily limit is 3% of your starting balance ($150 on a $5,000 account). The app also resets "lost today" at midnight UTC, but check when Kraken Prop resets it. Sizes include Kraken's fees, so a stop-out costs exactly your risk.</div>
+    <h3 style="margin:6px 0 0">SIZE CALCULATOR FOR YOUR OWN TRADE</h3>
+    <div class="fields">
+      <label>Entry price<input id="mcEntry" type="number" inputmode="decimal" step="any"></label>
+      <label>Stop price<input id="mcStop" type="number" inputmode="decimal" step="any"></label>
+      <label>Target price (optional)<input id="mcTarget" type="number" inputmode="decimal" step="any"></label>
+      <label>Unit<span class="num" id="mcUnit" style="padding:12px 0;font-weight:700"></span></label>
+    </div>
+    <div id="mcOut"></div>
+  </div>
+</details>
 <details id="settings">
   <summary>Settings</summary>
   <div class="set">
