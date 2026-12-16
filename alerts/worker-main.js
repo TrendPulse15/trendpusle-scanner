@@ -11,13 +11,16 @@
 //   RISK_USD   (optional) $ you risk per trade, used for the size in each alert. Default 20.
 //   NEWS_ALERTS (optional) "off" stops the heads-up message before US news (CPI, jobs report, Fed).
 // New 15m signals pause from 1 h before to 1 h after US news (tested: it never hurt); TP 4H keeps running.
+// Prices: Kraken futures candles (gold = the real XAU/USD contract, the index price Kraken Prop uses). If Kraken
+// futures can't be reached, it falls back to Kraken spot (PAXG for gold). It also passes those futures candles to
+// the app at /k/... (browsers aren't allowed to read them from Kraken directly).
 
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
 const MARKET = {
-  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1', edge: true, unit: 'oz', qdp: 3, fee: 0.02 },
-  btc: { pair: 'XBTUSD', label: 'BTC', dp: 1, min: '2', unit: 'BTC', qdp: 4, fee: 0.04 },
-  spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', label: 'S&P 500 (SPYx)', dp: 2, min: '4', unit: 'SPYx', qdp: 2, fee: 0.04 },
+  gold: { pair: 'PAXGUSD', fut: 'PF_XAUUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1', edge: true, unit: 'oz', qdp: 3, fee: 0.02 },
+  btc: { pair: 'XBTUSD', fut: 'PF_XBTUSD', label: 'BTC', dp: 1, min: '2', unit: 'BTC', qdp: 4, fee: 0.04 },
+  spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', fut: 'PF_SPYXUSD', label: 'S&P 500 (SPYx)', dp: 2, min: '4', unit: 'SPYx', qdp: 2, fee: 0.04 },
 };
 
 async function ohlc(pair, iv, bars, ac) {
@@ -27,6 +30,29 @@ async function ohlc(pair, iv, bars, ac) {
   if (j.error && j.error.length) throw new Error('Kraken: ' + j.error.join(', '));
   const key = Object.keys(j.result).find((k) => k !== 'last');
   return j.result[key].map((a) => ({ t: a[0], o: +a[1], h: +a[2], l: +a[3], c: +a[4], v: +a[6] }));
+}
+
+// Kraken futures candles. tick 'spot' = the index price, 'trade' = the contract's own trades (used for volume).
+const RES = { 15: '15m', 60: '1h', 240: '4h', 1440: '1d' };
+async function futOhlc(sym, iv, bars, tick) {
+  const from = Math.floor(Date.now() / 1000) - bars * iv * 60;
+  const j = await (await fetch(`https://futures.kraken.com/api/charts/v1/${tick || 'spot'}/${sym}/${RES[iv]}?from=${from}`)).json();
+  if (!j.candles || !j.candles.length) throw new Error('Kraken futures sent no candles');
+  return j.candles.map((x) => ({ t: x.time / 1000, o: +x.open, h: +x.high, l: +x.low, c: +x.close, v: +x.volume || 0 }));
+}
+// list = [[interval, bars, wantVolume?], ...] → { src: 'futures' | 'spot', c: [candles per interval] }
+async function getCandles(market, list) {
+  const m = MARKET[market];
+  try {
+    const jobs = list.map(([iv, bars]) => futOhlc(m.fut, iv, bars));
+    const vi = list.findIndex((x) => x[2]);
+    const tr = vi >= 0 ? futOhlc(m.fut, list[vi][0], list[vi][1], 'trade').catch(() => []) : null;
+    const c = await Promise.all(jobs);
+    if (tr) { const vol = new Map((await tr).map((x) => [x.t, x.v])); for (const x of c[vi]) x.v = vol.get(x.t) || 0; }
+    return { src: 'futures', c };
+  } catch (e) {
+    return { src: 'spot', c: await Promise.all(list.map(([iv, bars]) => ohlc(m.pair, iv, bars, m.ac))) };
+  }
 }
 
 async function indexPrice(product) {
@@ -52,14 +78,13 @@ async function tg(env, chatId, text) {
 // Scan one market. force = report even if the signal candle isn't brand new (used by /test).
 async function check(market, env, force) {
   const m = MARKET[market];
-  const [c15, c60, c240, eur15] = await Promise.all([
-    ohlc(m.pair, 15, 300, m.ac), ohlc(m.pair, 60, 300, m.ac), ohlc(m.pair, 240, 300, m.ac),
-    market === 'gold' ? ohlc('EURUSD', 15, 300).catch(() => []) : Promise.resolve([]),
-  ]);
+  const eurP = market === 'gold' ? ohlc('EURUSD', 15, 300).catch(() => []) : Promise.resolve([]);
+  const { src, c: [c15, c60, c240] } = await getCandles(market, [[15, 300, true], [60, 300], [240, 300]]);
+  const eur15 = await eurP;
   const now = Math.floor(Date.now() / 1000);
   const r = TPE.analyze({ c15, c60, c240, eur15, market, now, mode: 'Quick', lite: true });
   let scale = 1;
-  if (m.index) { const p = await indexPrice(m.index); if (p > 0) scale = p / r.C[r.f].c; }
+  if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0) scale = p / r.C[r.f].c; }
   const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
@@ -92,7 +117,8 @@ async function check(market, env, force) {
 
   const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} (score ${Math.round(q.conf)}${q.wc ? ', ' + q.wc.p.toFixed(0) + '% win chance' : ''}) · ` +
     (t.state === 'enter' ? `TP15 ${t.dir === 1 ? 'BUY' : 'SELL'} window open` : t.state === 'missed' ? 'TP15 trade running (missed)' :
-      t.trendUp ? `TP15 waiting · BUY above ${fmt(t.trigHigh)}` : t.trendDn ? `TP15 waiting · SELL below ${fmt(t.trigLow)}` : 'TP15 waiting');
+      t.trendUp ? `TP15 waiting · BUY above ${fmt(t.trigHigh)}` : t.trendDn ? `TP15 waiting · SELL below ${fmt(t.trigLow)}` : 'TP15 waiting') +
+    (src === 'futures' ? ` · <i>${m.fut} futures prices</i>` : ' · <i>spot prices (futures unreachable)</i>');
   return { msgs, status };
 }
 
@@ -110,11 +136,11 @@ const utcText = (t) => new Date(t * 1000).toUTCString().replace(':00 GMT', ' UTC
 // Trend Pulse 4H (v3.1): alert on anything that happened in the 15 minutes before this run
 async function checkV3(market, env, force) {
   const m = MARKET[market];
-  const [c15, c240, c1d] = await Promise.all([ohlc(m.pair, 15, 120, m.ac), ohlc(m.pair, 240, 400, m.ac), ohlc(m.pair, 1440, 120, m.ac)]);
+  const { src, c: [c15, c240, c1d] } = await getCandles(market, [[15, 120], [240, 400], [1440, 120]]);
   const now = Math.floor(Date.now() / 1000);
   const v = TPE.analyzeV3({ c15, c240, c1d, now, market });
   let scale = 1;
-  if (m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
+  if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
   const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
   const pc = (a, b) => (Math.abs(a - b) / b * 100).toFixed(2) + '%';
   const msgs = [];
@@ -179,7 +205,18 @@ export default {
   },
 
   async fetch(req, env) {
-    const path = new URL(req.url).pathname;
+    const url = new URL(req.url), path = url.pathname;
+
+    // Kraken futures candles for the app (read-only, these contracts and timeframes only)
+    const k = path.match(/^\/k\/(spot|trade)\/(PF_XAUUSD|PF_XBTUSD|PF_SPYXUSD)\/(15m|1h|4h|1d)$/);
+    if (k) {
+      const from = Math.max(0, Math.floor(+url.searchParams.get('from') || 0));
+      const cors = { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'content-type': 'application/json' };
+      try {
+        const r = await fetch(`https://futures.kraken.com/api/charts/v1/${k[1]}/${k[2]}/${k[3]}${from ? '?from=' + from : ''}`);
+        return new Response(r.body, { status: r.status, headers: cors });
+      } catch (e) { return new Response('{"error":"Kraken futures unreachable"}', { status: 502, headers: cors }); }
+    }
     if (!env.BOT_TOKEN) return page('<p>Step missing: add your bot token as a secret named <b>BOT_TOKEN</b>, then reload.</p>');
 
     if (path === '/setup') {

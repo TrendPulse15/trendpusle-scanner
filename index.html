@@ -59,6 +59,7 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .news:empty{display:none}.news b{color:var(--ink)}.news .nl{display:block;font-size:12px;margin-top:2px}
 .news.soon{border-color:rgba(255,201,74,.45);background:rgba(255,201,74,.07)}.news.soon b{color:var(--gold)}
 .news.on{border-color:rgba(255,77,109,.6);background:rgba(255,77,109,.10);color:var(--ink)}.news.on b{color:var(--bear)}
+.wrow{display:flex;align-items:center;gap:10px}.wrow .rbtn{flex:none;padding:0 16px}.wmsg{font-size:12px;line-height:1.4}
 .install{display:none;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px dashed rgba(34,211,238,.45);font-size:13px;color:var(--mute)}
 .install.show{display:block}
 </style>
@@ -221,6 +222,9 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
     <div><div class="mu" style="font-size:13px;margin-bottom:6px">Quick scan mode (confidence needed for BUY/SELL)</div>
       <div class="seg" id="mode"><button data-v="Quick" class="on">Quick 40%</button><button data-v="Balanced">Balanced 55%</button><button data-v="Strict">Strict 75% · best</button></div></div>
     <label>Auto-scan every time a 15m candle closes (while the app is open)<input type="checkbox" class="sw" id="auto"></label>
+    <div class="fields" style="grid-template-columns:1fr"><label>Watcher link · makes signals use Kraken’s real futures prices (real gold instead of PAXG). Paste your Cloudflare Worker’s address.
+      <input id="watch" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://name.your-account.workers.dev"></label></div>
+    <div class="wrow"><button class="rbtn" id="watchSave">Save &amp; test</button><span id="watchMsg" class="wmsg mu">Not set · using Kraken spot prices (PAXG for gold)</span></div>
   </div>
 </details>
 <footer>Live data from Kraken. <span id="src"></span><br>For learning and paper trading only. Not financial advice.</footer>

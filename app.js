@@ -5,17 +5,18 @@
   const fin = Number.isFinite;
   // pair = Kraken candles used for the maths · ws = Kraken futures product whose index price is shown live
   const MK = {
-    gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD', word: 'gold', edge: true, unit: 'oz', qdp: 3, fee: 0.02,
+    gold: { pair: 'PAXGUSD', fut: 'PF_XAUUSD', futName: 'gold (XAU/USD)', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD',
+      futNote: 'Kraken’s real gold contract only started in Aug 2026. On those 4 months, Quick did better on its candles than on PAXG (+66R vs +25R after fees) and TP15 a bit worse (−7R vs +9R); the long tests above used PAXG.', word: 'gold', edge: true, unit: 'oz', qdp: 3, fee: 0.02,
       quickTest: 'Tested on 3.3 years of Kraken gold: Strict signals were profitable on months the settings never saw (profit factor 1.60).',
       quickOther: 'Quick and Balanced were profitable on gold in testing too (profit factor 1.25 and 1.46), but Strict earned the most per trade.',
       tpTest: 'Tested on 3.3 years of Kraken gold: profitable on months the settings never saw (profit factor 1.26), every year positive.',
       v3: 'Tested on 3.3 years of Kraken gold (Aug 2023 – Dec 2026): 88 trades, profit factor 1.82, +38.7R after fees.',
       src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
-    btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', edge: false, unit: 'BTC', qdp: 4, fee: 0.04,
+    btc: { pair: 'XBTUSD', fut: 'PF_XBTUSD', futName: 'bitcoin', ws: 'PF_XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', edge: false, unit: 'BTC', qdp: 4, fee: 0.04,
       quickTest: 'Practice only: on 4 years of Kraken BTC, Quick came out about break-even after fees. For BTC, use TP 4H.',
       tpTest: 'Practice only: on 4 years of Kraken BTC no 15m setting beat the fees. For BTC, use TP 4H.',
       v3: 'Tested on 5.4 years of Kraken BTC (Jul 2021 – Dec 2026): 128 trades, profit factor 1.60, +43.6R after fees, every year profitable.', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
-    spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500', edge: false, unit: 'SPYx', qdp: 2, fee: 0.04,
+    spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', fut: 'PF_SPYXUSD', futName: 'S&P 500 (SPYx perpetual)', ws: 'PF_SPYXUSD', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500', edge: false, unit: 'SPYx', qdp: 2, fee: 0.04,
       quickTest: 'Practice only: on a year of Kraken S&P data no 15m setting beat the fees.',
       tpTest: 'Practice only: on a year of Kraken S&P data no 15m setting beat the fees.',
       src: 'S&P 500 signals use Kraken’s SPYx candles (tokenized S&P 500 fund, about the index ÷ 10). Prices are SPYx prices; the % moves match the index.' },
@@ -26,7 +27,7 @@
   };
   const S = {
     market: store.get('market', 'gold'), tab: store.get('tab', 'quick'), mode: store.get('mode2', 'Strict'), auto: store.get('auto', false),
-    raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
+    watch: store.get('watch', ''), feed: '', raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
   };
   if (!MK[S.market]) S.market = 'gold';
   // Risk settings: risk per trade, daily loss limit (Kraken Prop: 3% of starting balance), account size, loss so far today
@@ -85,16 +86,43 @@
     return j.result[key].map((a) => ({ t: a[0], o: +a[1], h: +a[2], l: +a[3], c: +a[4], v: +a[6] }));
   }
 
+  // Kraken futures candles (the contract Kraken Prop prices), passed through your Cloudflare watcher because
+  // Kraken doesn't let browsers read them directly. tick 'spot' = index price, 'trade' = the contract's trades.
+  async function futC(tick, sym, res, sec, n, base) {
+    const from = Math.floor(Date.now() / 1000) - n * sec;
+    const opt = { cache: 'no-store' };
+    if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(9000);
+    const r = await fetch(`${base || S.watch}/k/${tick}/${sym}/${res}?from=${from}`, opt);
+    if (!r.ok) throw new Error('watcher answered ' + r.status);
+    const j = await r.json();
+    if (!j.candles || !j.candles.length) throw new Error('no candles');
+    return j.candles.map((x) => ({ t: x.time / 1000, o: +x.open, h: +x.high, l: +x.low, c: +x.close, v: +x.volume || 0 }));
+  }
+  async function futSet(m) {
+    const [s15, t15, h1, h4, d1] = await Promise.all([futC('spot', m.fut, '15m', 900, 720), futC('trade', m.fut, '15m', 900, 720).catch(() => []),
+      futC('spot', m.fut, '1h', 3600, 720), futC('spot', m.fut, '4h', 14400, 720), m.v3 ? futC('spot', m.fut, '1d', 86400, 720) : Promise.resolve([])]);
+    const vol = new Map(t15.map((x) => [x.t, x.v]));
+    for (const x of s15) x.v = vol.get(x.t) || 0;                    // volume from the contract's own trades
+    return [s15, h1, h4, d1];
+  }
+
   async function scan() {
     if (S.scanning) return;
     S.scanning = true; S.err = ''; busy(true);
     const mk = S.market, m = MK[mk];
     try {
-      const jobs = [ohlc(m.pair, 15, m.ac), ohlc(m.pair, 60, m.ac), ohlc(m.pair, 240, m.ac),
-        mk === 'gold' ? ohlc('EURUSD', 15).catch(() => []) : Promise.resolve([]),
-        m.v3 ? ohlc(m.pair, 1440, m.ac) : Promise.resolve([])];
-      const [c15, c60, c240, eur15, c1d] = await Promise.all(jobs);
+      const eurP = mk === 'gold' ? ohlc('EURUSD', 15).catch(() => []) : Promise.resolve([]);
+      let c15, c60, c240, c1d, feed = 'spot';
+      if (S.watch && m.fut) {
+        try { [c15, c60, c240, c1d] = await futSet(m); feed = 'fut'; } catch (e) { /* watcher not reachable: use Kraken spot */ }
+      }
+      if (feed === 'spot') {
+        [c15, c60, c240, c1d] = await Promise.all([ohlc(m.pair, 15, m.ac), ohlc(m.pair, 60, m.ac), ohlc(m.pair, 240, m.ac),
+          m.v3 ? ohlc(m.pair, 1440, m.ac) : Promise.resolve([])]);
+      }
+      const eur15 = await eurP;
       if (mk !== S.market) return;
+      S.feed = feed;
       S.raw = { c15, c60, c240, eur15, market: mk }; S.c1d = c1d;
       S.scaleFixed = false;
       compute();
@@ -556,8 +584,8 @@
 
   // ───── Render + controls ─────
   function render() {
-    $('#pxName').textContent = MK[S.market].name;
-    $('#src').textContent = MK[S.market].src;
+    $('#pxName').textContent = MK[S.market].name + (S.feed === 'fut' ? ' · futures' : '');
+    $('#src').textContent = srcText();
     document.querySelectorAll('#mkt button').forEach((b) => b.classList.toggle('on', b.dataset.m === S.market));
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === S.tab));
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.mode));
@@ -597,6 +625,37 @@
     if (S.raw) compute(); else render();
   });
   $('#auto').addEventListener('change', (e) => { S.auto = e.target.checked; store.set('auto', S.auto); });
+
+  // ───── Watcher link: real Kraken futures prices ─────
+  function srcText() {
+    const m = MK[S.market];
+    if (S.feed === 'fut') return `Signals use Kraken’s real ${m.futName} futures candles (${m.fut}, the index price Kraken Prop uses), passed through your watcher.` + (m.futNote ? ' ' + m.futNote : '');
+    return m.src + (S.watch && S.feed === 'spot' ? ' Your watcher couldn’t be reached, so this scan used spot candles.' : S.watch ? '' : ' Add your watcher link in Settings to use Kraken’s real futures prices.');
+  }
+  function cleanWatch(v) {
+    v = String(v || '').trim();
+    if (!v) return '';
+    if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+    try { const u = new URL(v); return /\./.test(u.hostname) ? u.origin : null; } catch (e) { return null; }
+  }
+  function watchMsg(text, cls) { const el = $('#watchMsg'); el.textContent = text; el.className = 'wmsg ' + (cls || 'mu'); }
+  $('#watch').value = S.watch;
+  if (S.watch) watchMsg('Saved · tap to test again');
+  $('#watchSave').addEventListener('click', async () => {
+    const v = cleanWatch($('#watch').value);
+    if (v === null) { watchMsg('That doesn’t look like a web address. It looks like https://name.your-account.workers.dev', 'dn'); return; }
+    S.watch = v; store.set('watch', v); $('#watch').value = v;
+    if (!v) { watchMsg('Off · using Kraken spot prices (PAXG for gold)'); S.feed = ''; scan(); return; }
+    watchMsg('Testing…');
+    try {
+      const c = await futC('spot', 'PF_XAUUSD', '1h', 3600, 3, v);
+      watchMsg(`✓ Connected · real Kraken futures prices (gold ${c[c.length - 1].c.toFixed(2)})`, 'up');
+      scan();
+    } catch (e) {
+      watchMsg('✕ Couldn’t reach it. Paste the updated watcher code into Cloudflare (Edit code → Deploy), then check the link.', 'dn');
+      scan();                                                         // keeps working on Kraken spot prices meanwhile
+    }
+  });
 
   // ───── Risk settings + manual size calculator ─────
   const num = (id) => { const x = parseFloat(String($(id).value).replace(',', '.')); return fin(x) ? x : NaN; };
