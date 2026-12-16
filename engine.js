@@ -138,7 +138,7 @@
   }
   const trackV3 = (market) => { const v = CAL.v3[market]; return v ? { p: v[0], n: v[1], avgR: v[2], span: v[3] } : null; };
 
-  // ───── Following one trade candle by candle (history list in the app, live record in the watcher) ─────
+  // ───── Following one trade candle by candle (the History tab's replay) ─────
   // Same order as the backtests: stop first (conservative), then target, then the stop ladder, then the time limit.
   function newTrade(o) {
     const { d, e, risk, tpR, fee } = o;

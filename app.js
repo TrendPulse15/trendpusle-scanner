@@ -27,7 +27,7 @@
   };
   const S = {
     market: store.get('market', 'gold'), tab: store.get('tab', 'quick'), mode: store.get('mode2', 'Strict'), auto: store.get('auto', false),
-    watch: store.get('watch', ''), feed: '', sound: store.get('sound', true), hFilter: store.get('hFilter', 'all'), rec: null, raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
+    watch: store.get('watch', ''), feed: '', sound: store.get('sound', true), hFilter: store.get('hFilter', 'all'), raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
   };
   if (!MK[S.market]) S.market = 'gold';
   // Risk settings: risk per trade, daily loss limit (Kraken Prop: 3% of starting balance), account size, loss so far today
@@ -127,7 +127,6 @@
       S.scaleFixed = false;
       compute();
       reveal(); newSignals();
-      if (S.tab === 'hist') loadRec(false);
     } catch (e) {
       S.err = (e && e.message) || 'network error';
       render();
@@ -143,6 +142,7 @@
     S.scale = 1; S.scaleFixed = false;
     if (fin(S.live) && S.live > 0) { S.scale = S.live / S.res.C[S.res.f].c; S.scaleFixed = true; }
     render();
+    if (FC.open && FC.chart) fcDraw(false);
   }
 
   // ───── Live price (gold: Kraken index price via WebSocket · BTC & S&P: Kraken ticker every 5 s) ─────
@@ -189,7 +189,7 @@
   }
   const arrow = (v) => v > 0.15 ? '<b class="up">▲</b>' : v < -0.15 ? '<b class="dn">▼</b>' : '<b class="mu">•</b>';
   const dirW = (v) => v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
-  const chartBox = (id, cap) => `<div class="chart"><div class="cap"><span>${cap}</span><span>last 12 h · 15m</span></div><canvas id="${id}"></canvas></div>`;
+  const chartBox = (id, cap, span) => `<div class="chart"><div class="cap"><span>${cap} · ${span || 'last 12 h · 15m'}</span><button class="cfull" type="button">⤢ Full chart</button></div><canvas id="${id}"></canvas></div>`;
 
   function errorCard() {
     return `<div class="card"><b class="au">Couldn't reach Kraken</b><div class="mu" style="font-size:13px;margin-top:4px">${S.err.replace(/[<>&]/g, '')}. Check your connection and tap scan again.</div></div>`;
@@ -368,7 +368,7 @@
         (enter ? `<div class="row"><span class="k">Too late past</span><span class="v num au">${fmt(disp(t.late))}</span></div><div class="row"><span class="k">Time left to enter</span><span class="v num" id="vCount"></span></div>` : '') +
         (enter ? '<div id="vSize"></div>' : '') + `<div class="steps">${rules.steps.map((s, i) => `<div class="${t.step > i ? 'hit' : ''}">${t.step > i ? '✓ ' : ''}at +${s[0]}R<b>stop → +${s[1]}R</b></div>`).join('')}</div></div>`;
     }
-    html += chartBox('vChart', 'Trend Pulse 4H levels and signals').replace('last 12 h · 15m', 'last 7 days · 4H');
+    html += chartBox('vChart', 'TP 4H levels and signals', 'last 7 days · 4H');
     const n = v.trades.length, wr = n ? Math.round(100 * v.wins / n) + '%' : '—';
     html += `<div class="card"><h3>LAST ${Math.round(v.days)} DAYS · REPLAYED ON KRAKEN DATA</h3><div class="stats">` +
       `<div class="stat"><div class="v">${n}</div><div class="k">trades</div></div>` +
@@ -490,6 +490,7 @@
     if (S.tab === 'quick' && $('#qChart')) drawQuickChart();
     if (S.tab === 'tp15' && $('#tChart')) drawTPChart();
     if (S.tab === 'v3' && $('#vChart')) drawV3Chart();
+    fcLive();
   }
 
   // ───── Mini chart ─────
@@ -584,7 +585,7 @@
     drawChart('tChart', L, t.marks);
   }
 
-  // ───── History tab: live track record (from the watcher) + replayed signal history ─────
+  // ───── History tab: every recent signal, replayed with the tested exits ─────
   const BRAIN = { quick: 'QUICK', tp15: 'TP15', v3: 'TP 4H' };
   const WHY = { target: 'target hit', stop: 'stopped out', 'ladder stop': 'ladder stop · profit locked', 'stop (locked profit)': 'ladder stop · profit locked', time: '24 h limit', flip: '4H trend flipped' };
   const when = (t) => `${dayName(t)} · ${hhmm(t)}`;
@@ -602,61 +603,6 @@
   }
   const sumLine = (s) => s.n ? `${s.n} signal${s.n === 1 ? '' : 's'} · <b class="up">${s.w} ✓</b> <b class="dn">${s.l} ✕</b>${s.open ? ` · ${s.open} open` : ''} · <b class="${s.tot >= 0 ? 'up' : 'dn'}">${rTxt(s.tot)}</b> after fees` : 'no signals yet';
 
-  // Live record
-  const REC_FIELDS = ['at', 'kind', 'sig', 'market', 'brain', 't', 'dir', 'entry', 'sl', 'tp', 'score', 'src', 'px', 'r', 'why'];
-  async function verifyChain(rows) {
-    if (!(window.crypto && crypto.subtle && window.TextEncoder)) return null;
-    let prev = null, good = 0, firstBad = null;
-    for (const e of rows) {
-      const line = REC_FIELDS.map((k) => (e[k] === null || e[k] === undefined ? '' : String(e[k]))).join('|');
-      const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e.prev + '|' + line));
-      const h = [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-      if (h === e.h && (prev === null || e.prev === prev)) good++; else if (firstBad === null) firstBad = e.id;
-      prev = e.h;
-    }
-    return { good, total: rows.length, firstBad, fromStart: !!rows.length && rows[0].prev === 'start' };
-  }
-  async function loadRec(force) {
-    if (!S.watch) { S.rec = null; return; }
-    if (!force && S.rec && S.rec.base === S.watch && Date.now() - S.rec.at < 60000) return;
-    S.rec = { base: S.watch, at: Date.now(), loading: true };
-    if (S.tab === 'hist') renderHist();
-    try {
-      const opt = { cache: 'no-store' };
-      if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(9000);
-      const j = await (await fetch(S.watch + '/record', opt)).json();
-      S.rec = { base: S.watch, at: Date.now(), ok: !!j.ok, need: j.need, err: j.error, rows: j.rows || [] };
-      if (j.ok) S.rec.chain = await verifyChain(S.rec.rows);
-    } catch (e) { S.rec = { base: S.watch, at: Date.now(), err: 'unreachable' }; }
-    if (S.tab === 'hist') renderHist();
-  }
-  function recCard() {
-    const head = '<h3>LIVE TRACK RECORD · SAVED AS IT HAPPENED</h3>';
-    const how = (extra) => `<div class="card">${head}<div class="mu" style="font-size:13px;line-height:1.55">${extra}</div></div>`;
-    if (!S.watch) return how('Your watcher can save every signal the moment it fires and follow it to its result, so the record can’t be changed afterwards. Add your watcher link in <b>Settings</b>, then turn on its database (see <b>?</b> → History).');
-    const R = S.rec;
-    if (!R || R.loading) return how('Loading the record from your watcher…');
-    if (R.need === 'db') return how('Your watcher is connected but has no database yet. In Cloudflare: <b>Storage &amp; Databases → D1 → Create</b> (name it <b>trendpulse</b>). Then open your Worker → <b>Settings → Bindings → Add → D1 database</b>, variable name <b>DB</b>, pick <b>trendpulse</b>, and deploy. Recording starts with the next candle.');
-    if (!R.ok) return how(`Couldn’t read the record (${R.err === 'unreachable' ? 'watcher not reachable' : R.err || 'error'}). Paste the newest watcher code into Cloudflare and tap Refresh.`);
-    const mine = R.rows.filter((e) => e.market === S.market);
-    const res = new Map(R.rows.filter((e) => e.kind === 'result').map((e) => [e.sig, e]));
-    const px = pxE(), m = MK[S.market];
-    const list = mine.filter((e) => e.kind === 'signal').map((e) => {
-      const x = res.get(e.id), risk = Math.abs(e.entry - e.sl);
-      return { brain: e.brain, dir: e.dir, t: e.t, e: e.entry, price: (+e.entry).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp }),
-        res: x ? { R: x.r, why: x.why, t: x.t } : null, nowR: !x && fin(px) && risk > 0 && e.src === (S.feed === 'fut' ? 'futures' : 'spot') ? (disp(px) - e.entry) * e.dir / risk : NaN };
-    }).reverse();
-    const first = R.rows.find((e) => e.kind === 'signal');
-    const ch = R.chain;
-    const chainTxt = !ch ? '' : ch.firstBad === null
-      ? `<div class="chain ok">🔒 All ${ch.good} saved entries check out: each one’s fingerprint matches${ch.fromStart ? ', back to the first' : ''}. Nothing was changed or removed afterwards.</div>`
-      : `<div class="chain bad">⚠️ Entry ${ch.firstBad} doesn’t match its fingerprint: something in the record was changed or removed after it was saved.</div>`;
-    const by = ['quick', 'tp15', 'v3'].filter((b) => m.v3 || b !== 'v3').map((b) => `<div class="row"><span class="k">${b === 'quick' ? 'Quick (Strict 75)' : BRAIN[b]}</span><span class="v hsum">${sumLine(hsum(list.filter((x) => x.brain === b)))}</span></div>`).join('');
-    return `<div class="card">${head}<div class="mu" style="font-size:12px;margin-bottom:10px">Saved by your watcher the moment each signal fired${first ? `, since ${when(first.at)}` : ''}. Results follow the tested exits, after Kraken fees.</div>` +
-      `<div class="rows">${by}</div>${list.length ? `<div class="hlist">${list.slice(0, S.recAll ? 500 : 15).map(hrow).join('')}</div>` +
-      (list.length > 15 && !S.recAll ? `<button class="rbtn more" id="recMore">Show all ${list.length}</button>` : '') : `<p class="mu" style="font-size:13px;margin:10px 0 0">No ${m.word} signals saved yet. They appear here as they happen.</p>`}${chainTxt}</div>`;
-  }
-
   // Replayed history (#10): the same rules worked out on the candles from the last scan
   function replayList() {
     const r = S.res, out = [], px = pxE();
@@ -672,21 +618,19 @@
     return out.sort((a, b) => b.t - a.t);
   }
   function replayCard() {
-    const head = '<h3>SIGNAL HISTORY · REPLAYED ON KRAKEN DATA</h3>';
+    const head = '<div class="hhead"><h3>SIGNAL HISTORY · REPLAYED</h3><button class="cfull" type="button">⤢ On the chart</button></div>';
     if (!S.res) return `<div class="card">${head}<p class="mu" style="font-size:13px;margin:0">Tap <b>Refresh</b> to replay the recent signals.</p></div>`;
     const all = replayList(), f = S.hFilter || 'all', list = f === 'all' ? all : all.filter((x) => x.brain === f);
     const span = S.res.C.length > 60 ? Math.round((S.res.C[S.res.k].t - S.res.C[60].t) / 86400) : 0;
     const chips = [['all', 'All'], ['quick', 'Quick'], ['tp15', 'TP15'], ...(MK[S.market].v3 ? [['v3', 'TP 4H']] : [])]
       .map(([k, l]) => `<button data-h="${k}" class="${k === f ? 'on' : ''}">${l}</button>`).join('');
     return `<div class="card">${head}<div class="seg hseg" id="hFilter">${chips}</div>` +
-      `<div class="mu" style="font-size:12px;margin:10px 0">Every signal the rules gave on the last ${span} days of ${MK[S.market].word} candles (TP 4H: its last months), followed with the tested exits after fees. Quick uses your ${S.mode} mode and counts the first candle of each BUY/SELL run. Worked out afterwards, so it’s a replay, not a live record.</div>` +
+      `<div class="mu" style="font-size:12px;margin:10px 0">Every signal the rules gave on the last ${span} days of ${MK[S.market].word} candles (TP 4H: its last months), followed with the tested exits after fees. Quick uses your ${S.mode} mode and counts the first candle of each BUY/SELL run. Worked out afterwards from the candles, so it’s a replay, not proof.</div>` +
       `<div class="rsum">${sumLine(hsum(list))}</div>` +
       (list.length ? `<div class="hlist">${list.slice(0, S.histAll ? 1000 : 25).map(hrow).join('')}</div>` + (list.length > 25 && !S.histAll ? `<button class="rbtn more" id="histMore">Show all ${list.length}</button>` : '') : '') + '</div>';
   }
   function renderHist() {
-    $('#recOut').innerHTML = recCard();
     $('#hOut').innerHTML = replayCard();
-    const rm = $('#recMore'); if (rm) rm.addEventListener('click', () => { S.recAll = true; renderHist(); });
     const hm = $('#histMore'); if (hm) hm.addEventListener('click', () => { S.histAll = true; renderHist(); });
     const hf = $('#hFilter'); if (hf) hf.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.hFilter = b.dataset.h; store.set('hFilter', S.hFilter); S.histAll = false; renderHist(); });
   }
@@ -752,6 +696,149 @@
   $('#help').addEventListener('click', (e) => { if (e.target.id === 'help') helpOpen(false); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#help').hidden) helpOpen(false); });
 
+  // ───── Full interactive chart (TradingView Lightweight Charts, Apache 2.0, kept in lib/) ─────
+  const TFN = { 15: '15m', 60: '1H', 240: '4H', 1440: '1D' };
+  const FC = { chart: null, candles: null, vol: null, ema: null, markers: null, lines: [], tf: 15, open: false, data: [], byTime: new Map() };
+  let lwcLoading = null;
+  function loadLwc() {
+    if (window.LightweightCharts) return Promise.resolve();
+    if (!lwcLoading) lwcLoading = new Promise((ok, bad) => {
+      const sc = document.createElement('script'); sc.src = 'lib/lightweight-charts.js';
+      sc.onload = ok; sc.onerror = () => { lwcLoading = null; bad(new Error('chart library')); };
+      document.head.appendChild(sc);
+    });
+    return lwcLoading;
+  }
+  const tzShift = (t) => t - new Date(t * 1000).getTimezoneOffset() * 60;   // the chart library shows UTC, so shift to your time
+  async function tfCandles(tf) {
+    const r = S.raw, m = MK[S.market];
+    if (tf === 15) return r.c15;
+    if (tf === 60) return r.c60;
+    if (tf === 240) return r.c240;
+    if (S.c1d && S.c1d.length) return S.c1d;
+    if (!S.d1x || S.d1x.key !== S.market + S.feed) {
+      const c = S.feed === 'fut' ? await futC('spot', m.fut, '1d', 86400, 720) : await ohlc(m.pair, 1440, m.ac);
+      S.d1x = { key: S.market + S.feed, c };
+    }
+    return S.d1x.c;
+  }
+  function makeChart() {
+    const L = window.LightweightCharts;
+    FC.chart = L.createChart($('#fcChart'), {
+      autoSize: true,
+      layout: { background: { type: 'solid', color: '#0B1120' }, textColor: '#8892A6', fontSize: 11, attributionLogo: true },
+      grid: { vertLines: { color: 'rgba(28,37,56,.55)' }, horzLines: { color: 'rgba(28,37,56,.55)' } },
+      rightPriceScale: { borderColor: '#1C2538', scaleMargins: { top: 0.08, bottom: 0.2 } },
+      timeScale: { borderColor: '#1C2538', timeVisible: true, secondsVisible: false, rightOffset: 4 },
+      crosshair: { mode: 0 },
+      handleScale: { pinch: true, mouseWheel: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: false, mouseWheel: true, pressedMouseMove: true },
+      kineticScroll: { touch: true, mouse: false },
+    });
+    FC.candles = FC.chart.addSeries(L.CandlestickSeries, { upColor: '#00E68A', downColor: '#FF4D6D', borderVisible: false, wickUpColor: '#00E68A', wickDownColor: '#FF4D6D',
+      autoscaleInfoProvider: (base) => {                 // keep entry, target and stop on screen with the candles
+        const r = base();
+        if (r && r.priceRange && FC.lvl) { r.priceRange.minValue = Math.min(r.priceRange.minValue, FC.lvl[0]); r.priceRange.maxValue = Math.max(r.priceRange.maxValue, FC.lvl[1]); }
+        return r;
+      } });
+    FC.vol = FC.chart.addSeries(L.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
+    FC.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+    FC.ema = FC.chart.addSeries(L.LineSeries, { color: 'rgba(34,211,238,.8)', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    FC.markers = L.createSeriesMarkers(FC.candles, []);
+    FC.chart.subscribeCrosshairMove((p) => fcLegend(p && p.time !== undefined ? FC.byTime.get(p.time) : null));
+  }
+  function fcLegend(bar) {
+    const b = bar || FC.data[FC.data.length - 1]; if (!b) return;
+    const ch = (b.close - b.open) / b.open * 100, f = (x) => fmt(x);
+    $('#fcLegend').innerHTML = `${dayName(b._t)} ${hhmm(b._t)} · O ${f(b.open)} H ${f(b.high)} L ${f(b.low)} C <b class="${b.close >= b.open ? 'up' : 'dn'}">${f(b.close)}</b> <span class="${ch >= 0 ? 'up' : 'dn'}">${ch >= 0 ? '+' : '−'}${Math.abs(ch).toFixed(2)}%</span>`;
+  }
+  // Signals of the brain you opened it from (History: what the filter shows), as arrows with their result
+  function fcMarks() {
+    const tfs = FC.tf * 60, first = FC.data.length ? FC.data[0]._t : Infinity, out = [];
+    const brains = S.tab === 'hist' ? (S.hFilter === 'all' ? ['quick', 'tp15', 'v3'] : [S.hFilter]) : [S.tab];
+    const label = { quick: 'Q', tp15: 'T', v3: '4H' };
+    for (const x of replayList()) {
+      if (!brains.includes(x.brain)) continue;
+      const bt = Math.floor((x.t - 1) / tfs) * tfs;                       // the candle the signal closed on
+      if (bt < first) continue;
+      out.push({ time: tzShift(bt), position: x.dir === 1 ? 'belowBar' : 'aboveBar', shape: x.dir === 1 ? 'arrowUp' : 'arrowDown',
+        color: x.dir === 1 ? '#00E68A' : '#FF4D6D', text: label[x.brain] + (x.res ? ' ' + rTxt(x.res.R) : ' open') });
+    }
+    return out.sort((a, b) => a.time - b.time);
+  }
+  // The levels of what's on screen now
+  function fcLevels() {
+    const r = S.res, L = [], add = (p, title, color, style) => { if (fin(p)) L.push({ price: disp(p), title, color, lineStyle: style, lineWidth: 1, axisLabelVisible: true }); };
+    const tab = S.tab;
+    if (tab === 'quick' && r.quick.d) {
+      const q = r.quick; add(q.ref, 'Entry', '#22D3EE', 2); add(q.tp, 'Target', '#00E68A', 0); add(q.sl, 'Stop', '#FF4D6D', 0);
+      q.steps.forEach((s, i) => add(s.trigP, `Step ${i + 1} → stop ${fmt(disp(s.lockP))}`, 'rgba(136,146,166,.8)', 1));
+    } else if (tab === 'tp15') {
+      const t = r.tp15;
+      if (t.dir) { add(t.entry, 'Entry', '#22D3EE', 2); add(t.tp, 'Target', '#00E68A', 0); add(t.sl, 'Stop', '#FF4D6D', 0); if (t.state === 'enter') add(t.late, 'Too late', '#FFC94A', 1); }
+      else if (t.trendUp) add(t.trigHigh, 'BUY above', '#00E68A', 1); else if (t.trendDn) add(t.trigLow, 'SELL below', '#FF4D6D', 1);
+    } else if (tab === 'v3' && S.v3 && S.v3.trade && fin(S.v3.trade.e)) {
+      const c = S.v3.trade; add(c.e, 'Entry', '#22D3EE', 2); add(c.tp, 'Target 5R', '#00E68A', 0); add(c.sl, 'Stop', '#FF4D6D', 0);
+      if (fin(c.nextTrig)) add(c.nextTrig, `Next step → stop ${fmt(disp(c.nextLock))}`, 'rgba(136,146,166,.8)', 1);
+    }
+    return L;
+  }
+  async function fcDraw(fit) {
+    const tf = FC.tf, m = MK[S.market];
+    document.querySelectorAll('#fcTf button').forEach((b) => b.classList.toggle('on', +b.dataset.tf === tf));
+    $('#fcTitle').textContent = `${S.market === 'spx' ? 'S&P 500' : S.market.toUpperCase()} · ${TFN[tf]}`;
+    let C;
+    try { C = await tfCandles(tf); } catch (e) { $('#fcNote').textContent = `Couldn’t load the ${TFN[tf]} candles. Try again.`; return; }
+    if (!FC.open || tf !== FC.tf) return;
+    const sc = S.scale;
+    FC.data = C.map((x) => ({ time: tzShift(x.t), _t: x.t, open: x.o * sc, high: x.h * sc, low: x.l * sc, close: x.c * sc, v: x.v || 0 }));
+    FC.byTime = new Map(FC.data.map((b) => [b.time, b]));
+    FC.candles.applyOptions({ priceFormat: { type: 'price', precision: m.dp, minMove: Math.pow(10, -m.dp) } });
+    FC.candles.setData(FC.data.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+    const vol = FC.data.some((b) => b.v > 0);
+    FC.vol.setData(vol ? FC.data.map((b) => ({ time: b.time, value: b.v, color: b.close >= b.open ? 'rgba(0,230,138,.25)' : 'rgba(255,77,109,.25)' })) : []);
+    const e = TPEngine.ema(FC.data.map((b) => b.close), 21);
+    FC.ema.setData(FC.data.map((b, i) => (fin(e[i]) ? { time: b.time, value: e[i] } : { time: b.time })));
+    FC.markers.setMarkers(fcMarks());
+    FC.lines.forEach((l) => FC.candles.removePriceLine(l));
+    const lv = fcLevels();
+    FC.lvl = lv.length ? [Math.min(...lv.map((o) => o.price)), Math.max(...lv.map((o) => o.price))] : null;
+    FC.lines = lv.map((o) => FC.candles.createPriceLine(o));
+    if (fit) { const n = FC.data.length; FC.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 3 }); }
+    $('#fcNote').textContent = 'Pinch or scroll to zoom · drag to move · hold for a candle’s prices · cyan line = EMA 21';
+    fcLegend(null);
+  }
+  async function openChart() {
+    if (!S.res || !S.raw) return;
+    FC.tf = store.get('fcTf_' + S.tab, S.tab === 'v3' ? 240 : 15);
+    $('#fc').hidden = false; document.body.style.overflow = 'hidden'; FC.open = true;
+    $('#fcNote').textContent = 'Loading the chart…';
+    try { await loadLwc(); } catch (e) { $('#fcNote').textContent = 'Couldn’t load the chart. Check your connection and try again.'; return; }
+    if (!FC.chart) makeChart();
+    await fcDraw(true);
+  }
+  function closeChart() { $('#fc').hidden = true; document.body.style.overflow = ''; FC.open = false; }
+  function fcLive() {                                     // keep the newest candle moving with the live price
+    if (!FC.open || !FC.data.length || !fin(S.live) || Date.now() - S.liveAt > 15000) return;
+    const tfs = FC.tf * 60, now = Math.floor(Date.now() / 1000), p = S.live;
+    let b = FC.data[FC.data.length - 1];
+    if (now >= b._t + tfs) {
+      const t0 = now - (now % tfs);
+      b = { time: tzShift(t0), _t: t0, open: b.close, high: p, low: p, close: p, v: 0 };
+      FC.data.push(b); FC.byTime.set(b.time, b);
+    }
+    b.close = p; b.high = Math.max(b.high, p); b.low = Math.min(b.low, p);
+    FC.candles.update({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest('.cfull') || e.target.closest('.chart canvas')) openChart(); });
+  $('#fcClose').addEventListener('click', closeChart);
+  $('#fcFit').addEventListener('click', () => { if (FC.chart) { const n = FC.data.length; FC.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 110), to: n + 3 }); } });
+  $('#fcTf').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || !FC.chart) return;
+    FC.tf = +b.dataset.tf; store.set('fcTf_' + S.tab, FC.tf); fcDraw(true);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && FC.open) closeChart(); });
+
   // ───── Render + controls ─────
   function render() {
     $('#pxName').textContent = MK[S.market].name + (S.feed === 'fut' ? ' · futures' : '');
@@ -762,7 +849,7 @@
     $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15'; $('#v3').hidden = S.tab !== 'v3'; $('#hist').hidden = S.tab !== 'hist';
     $('#auto').checked = !!S.auto; $('#sound').checked = !!S.sound;
     if (S.tab === 'quick') renderQuick(); else if (S.tab === 'tp15') renderTP(); else if (S.tab === 'v3') renderV3();
-    else { if (S.watch && (!S.rec || S.rec.base !== S.watch)) loadRec(false); renderHist(); }
+    else renderHist();
     tick();
   }
   function busy(on) {
@@ -781,7 +868,7 @@
   $('#scanBtn').addEventListener('click', scan);
   $('#scanBtn2').addEventListener('click', scan);
   $('#scanBtn3').addEventListener('click', scan);
-  $('#scanBtn4').addEventListener('click', () => { loadRec(true); scan(); });
+  $('#scanBtn4').addEventListener('click', scan);
   $('#mkt').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.dataset.m === S.market) return;
     S.market = b.dataset.m; store.set('market', S.market);
@@ -791,7 +878,6 @@
   $('#tabs').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     S.tab = b.dataset.t; store.set('tab', S.tab); render();
-    if (S.tab === 'hist') loadRec(false);
   });
   $('#mode').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;

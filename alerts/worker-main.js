@@ -10,7 +10,6 @@
 //   MARKETS    (optional) default "gold,btc". All three: "gold,btc,spx"
 //   RISK_USD   (optional) $ you risk per trade, used for the size in each alert. Default 20.
 //   NEWS_ALERTS (optional) "off" stops the heads-up message before US news (CPI, jobs report, Fed).
-//   DB         (binding, optional) a D1 database: turns on the live track record (Settings → Bindings → D1 database).
 // New 15m signals pause from 1 h before to 1 h after US news (tested: it never hurt); TP 4H keeps running.
 // Prices: Kraken futures candles (gold = the real XAU/USD contract, the index price Kraken Prop uses). If Kraken
 // futures can't be reached, it falls back to Kraken spot (PAXG for gold). It also passes those futures candles to
@@ -116,113 +115,11 @@ async function check(market, env, force) {
       `Stop ladder: ${q.steps.map((s) => `at ${fmt(s.trigP)} → stop ${fmt(s.lockP)}`).join(' · ')}\nIf nothing is hit, close after ${q.holdH} hours.` + sizeLine(m, env, q.ref * scale, q.sl * scale) + tag);
   }
 
-  try { await recordRun(env, market, src, r, now); } catch (e) { console.log('record', e && e.message); }
-
   const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} (score ${Math.round(q.conf)}${q.wc ? ', ' + q.wc.p.toFixed(0) + '% win chance' : ''}) · ` +
     (t.state === 'enter' ? `TP15 ${t.dir === 1 ? 'BUY' : 'SELL'} window open` : t.state === 'missed' ? 'TP15 trade running (missed)' :
       t.trendUp ? `TP15 waiting · BUY above ${fmt(t.trigHigh)}` : t.trendDn ? `TP15 waiting · SELL below ${fmt(t.trigLow)}` : 'TP15 waiting') +
     (src === 'futures' ? ` · <i>${m.fut} futures prices</i>` : ' · <i>spot prices (futures unreachable)</i>');
   return { msgs, status };
-}
-
-// ═══════════════ Live track record ═══════════════
-// Every new signal (Quick Strict, TP15, TP 4H) is written to the D1 database the moment the watcher sees it, then
-// followed candle by candle with the tested exits until it closes. Rows are only ever added, and each one carries a
-// SHA-256 fingerprint of itself plus the row before it, so a changed or deleted row breaks the chain (the app checks).
-const REC_FIELDS = ['at', 'kind', 'sig', 'market', 'brain', 't', 'dir', 'entry', 'sl', 'tp', 'score', 'src', 'px', 'r', 'why'];
-const recLine = (e) => REC_FIELDS.map((k) => (e[k] === null || e[k] === undefined ? '' : String(e[k]))).join('|');
-const r4 = (x) => Math.round(x * 1e4) / 1e4;
-let dbReady = false;
-async function recDb(env) {
-  if (!env.DB) return null;
-  if (!dbReady) {
-    await env.DB.batch([
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL,
-        sig INTEGER, market TEXT NOT NULL, brain TEXT NOT NULL, t INTEGER NOT NULL, dir INTEGER, entry REAL, sl REAL, tp REAL, score REAL,
-        src TEXT, px REAL, r REAL, why TEXT, prev TEXT NOT NULL, h TEXT NOT NULL)`),
-      env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS one_signal ON events (market, brain, t, dir) WHERE kind = 'signal'`),
-      env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS one_result ON events (sig) WHERE kind = 'result'`),
-      env.DB.prepare(`CREATE INDEX IF NOT EXISTS find_events ON events (kind, market, brain, t)`),
-      env.DB.prepare(`CREATE TABLE IF NOT EXISTS open_trades (sig INTEGER PRIMARY KEY, market TEXT NOT NULL, brain TEXT NOT NULL, state TEXT NOT NULL)`),
-    ]);
-    dbReady = true;
-  }
-  return env.DB;
-}
-async function sha256(text) {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-}
-async function recAppend(D, e) {                      // returns the new row's id, or null if it was already recorded
-  const last = await D.prepare('SELECT h FROM events ORDER BY id DESC LIMIT 1').first();
-  e.prev = last ? last.h : 'start';
-  e.h = await sha256(e.prev + '|' + recLine(e));
-  const cols = [...REC_FIELDS, 'prev', 'h'];
-  const res = await D.prepare(`INSERT OR IGNORE INTO events (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
-    .bind(...cols.map((k) => (e[k] === undefined ? null : e[k]))).run();
-  return res.meta && res.meta.changes ? res.meta.last_row_id : null;
-}
-async function recOpen(D, id, market, brain, state) {
-  await D.prepare('INSERT OR IGNORE INTO open_trades (sig, market, brain, state) VALUES (?, ?, ?, ?)').bind(id, market, brain, JSON.stringify(state)).run();
-}
-const recent = (t, now) => t <= now && now - t <= 3600;    // catch up on a missed run, never fill in older history
-
-// Quick (Strict, first candle of each run) and TP15 for one market, using the analysis the alert check just made
-async function recordRun(env, market, src, r, now) {
-  const D = await recDb(env); if (!D) return;
-  const m = MARKET[market], C = r.C, F = r.F, Q = TPE.QUICK_EXIT;
-  const strict = (i) => (F[i] && F[i].qConf >= 75 ? (F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0) : 0);
-  // 1) follow every open Quick / TP15 trade over the candles that closed since it was last checked
-  const open = (await D.prepare(`SELECT sig, brain, state FROM open_trades WHERE market = ? AND brain IN ('quick', 'tp15')`).bind(market).all()).results || [];
-  for (const o of open) {
-    const st = JSON.parse(o.state);
-    if (st.src !== src) continue;                                        // wait until the same price feed is back
-    let res = null;
-    for (const x of C) { if (x.t <= st.lastT || x.t + 900 > now) continue; res = TPE.stepTrade(st, x); st.lastT = x.t; if (res) break; }
-    if (res) {
-      await recAppend(D, { at: now, kind: 'result', sig: o.sig, market, brain: o.brain, t: res.t, px: r4(res.px), r: Math.round(res.R * 1000) / 1000, why: res.why });
-      await D.prepare('DELETE FROM open_trades WHERE sig = ?').bind(o.sig).run();
-    } else await D.prepare('UPDATE open_trades SET state = ? WHERE sig = ?').bind(JSON.stringify(st), o.sig).run();
-  }
-  // 2) new Quick signals (each is its own trade, as in the backtests)
-  for (let i = r.k - 3; i <= r.k; i++) {
-    const d = strict(i);
-    if (!d || strict(i - 1) === d || !recent(C[i].t + 900, now)) continue;
-    const st = TPE.newTrade({ d, e: C[i].c, risk: Q.slMult * F[i].atr14, tpR: Q.tpR, ladder: Q.ladder, maxBars: Q.maxBars, fee: m.fee });
-    const id = await recAppend(D, { at: now, kind: 'signal', market, brain: 'quick', t: C[i].t + 900, dir: d, entry: r4(st.e), sl: r4(st.sl0), tp: r4(st.tp), score: Math.round(F[i].qConf * 10) / 10, src });
-    if (id) await recOpen(D, id, market, 'quick', { ...st, src, lastT: C[i].t });
-  }
-  // 3) new TP15 signal: one trade at a time, judged by the record's own open trade (not a replay window)
-  const busy = await D.prepare(`SELECT COUNT(*) AS n FROM open_trades WHERE market = ? AND brain = 'tp15'`).bind(market).first();
-  const lastExit = await D.prepare(`SELECT MAX(t) AS t FROM events WHERE kind = 'result' AND market = ? AND brain = 'tp15'`).bind(market).first();
-  if (!busy.n) {
-    for (let i = r.k - 3; i <= r.k; i++) {
-      const v = F[i], t = C[i].t + 900;
-      if (!v || !(v.tpLong || v.tpShort) || !recent(t, now) || (lastExit && lastExit.t && t < lastExit.t)) continue;
-      const d = v.tpLong ? 1 : -1, risk = 3 * v.atr10;
-      const st = TPE.newTrade({ d, e: C[i].c, risk, tpR: 2, fee: m.fee });
-      const id = await recAppend(D, { at: now, kind: 'signal', market, brain: 'tp15', t, dir: d, entry: r4(st.e), sl: r4(st.sl0), tp: r4(st.tp), score: Math.round((d === 1 ? v.confUp : v.confDn) * 10) / 10, src });
-      if (id) await recOpen(D, id, market, 'tp15', { ...st, src, lastT: C[i].t });
-      break;
-    }
-  }
-}
-
-// TP 4H: the engine replays its own trades, so a recorded signal's result is the replayed trade with the same start
-async function recordV3(env, market, src, v, now) {
-  const D = await recDb(env); if (!D) return;
-  for (const e of v.events) {
-    if (e.type !== 'signal' || !recent(e.t, now)) continue;
-    const id = await recAppend(D, { at: now, kind: 'signal', market, brain: 'v3', t: e.t, dir: e.d, entry: r4(e.e), sl: r4(e.sl), tp: r4(e.tp), src });
-    if (id) await recOpen(D, id, market, 'v3', { T: e.t, src });
-  }
-  const open = (await D.prepare(`SELECT sig, state FROM open_trades WHERE market = ? AND brain = 'v3'`).bind(market).all()).results || [];
-  for (const o of open) {
-    const st = JSON.parse(o.state), tr = st.src === src && v.trades.find((x) => x.T === st.T);
-    if (!tr) continue;
-    await recAppend(D, { at: now, kind: 'result', sig: o.sig, market, brain: 'v3', t: tr.tEnd, px: r4(tr.exit), r: Math.round(tr.R * 1000) / 1000, why: tr.why });
-    await D.prepare('DELETE FROM open_trades WHERE sig = ?').bind(o.sig).run();
-  }
 }
 
 // Heads-up before US news. Sent by the first market's run only, when the pause starts within the next 15 minutes,
@@ -242,7 +139,6 @@ async function checkV3(market, env, force) {
   const { src, c: [c15, c240, c1d] } = await getCandles(market, [[15, 120], [240, 400], [1440, 120]]);
   const now = Math.floor(Date.now() / 1000);
   const v = TPE.analyzeV3({ c15, c240, c1d, now, market });
-  try { await recordV3(env, market, src, v, now); } catch (e) { console.log('record v3', e && e.message); }
   let scale = 1;
   if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
   const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
@@ -311,17 +207,6 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname;
 
-    // The live track record for the app (read-only)
-    if (path === '/record') {
-      const hd = { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'content-type': 'application/json' };
-      if (!env.DB) return new Response('{"ok":false,"need":"db"}', { headers: hd });
-      try {
-        const D = await recDb(env);
-        const rows = ((await D.prepare('SELECT * FROM events ORDER BY id DESC LIMIT 3000').all()).results || []).reverse();
-        return new Response(JSON.stringify({ ok: true, now: Math.floor(Date.now() / 1000), rows }), { headers: hd });
-      } catch (e) { return new Response(JSON.stringify({ ok: false, error: String(e.message || e) }), { status: 500, headers: hd }); }
-    }
-
     // Kraken futures candles for the app (read-only, these contracts and timeframes only)
     const k = path.match(/^\/k\/(spot|trade)\/(PF_XAUUSD|PF_XBTUSD|PF_SPYXUSD)\/(15m|1h|4h|1d)$/);
     if (k) {
@@ -354,12 +239,6 @@ export default {
           if (mk === 'gold' || mk === 'btc') lines.push((await checkV3(mk, env, true)).status);
         } catch (e) { lines.push(`<b>${MARKET[mk].label}</b>: couldn't reach Kraken (${String(e.message || e).replace(/[<>&]/g, '')})`); }
       }
-      if (env.DB) {
-        try {
-          const D = await recDb(env), c = await D.prepare(`SELECT COUNT(*) AS n, MIN(at) AS since FROM events WHERE kind = 'signal'`).first();
-          lines.push(`📒 Live record on · ${c.n} signal${c.n === 1 ? '' : 's'} saved${c.n ? ' since ' + utcText(c.since).replace(/ \d\d:\d\d UTC$/, '') : ''}`);
-        } catch (e) { lines.push(`📒 Live record: database error (${String(e.message || e).replace(/[<>&]/g, '')})`); }
-      } else lines.push('📒 Live record off · add a D1 database binding named DB');
       const nx = TPE.nextNews(Math.floor(Date.now() / 1000));
       if (nx) lines.push(`📅 Next US news: <b>${nx.name}</b> · ${utcText(nx.t)} · new 15m signals pause 1 h before to 1 h after`);
       await tg(env, env.CHAT_ID, `🔔 <b>Test alert</b> · TrendPulse is watching:\n${lines.join('\n')}`);

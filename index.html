@@ -67,8 +67,6 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .tag{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font:700 10px var(--ui);letter-spacing:.05em;color:var(--mute);vertical-align:2px}
 .hsum{font-weight:600;font-size:12px}.hseg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}.hseg button{padding:8px 4px}
 .more{width:100%;margin-top:10px}
-.chain{margin-top:12px;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600;line-height:1.45}
-.chain.ok{background:rgba(0,230,138,.08);border:1px solid rgba(0,230,138,.4);color:var(--bull)}.chain.bad{background:rgba(255,77,109,.10);border:1px solid rgba(255,77,109,.55);color:var(--bear)}
 .sheet{position:fixed;inset:0;z-index:50;background:rgba(3,5,10,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center}
 .sheet[hidden]{display:none}
 .sheet-in{width:100%;max-width:560px;max-height:92vh;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:6px 18px calc(24px + env(safe-area-inset-bottom));font-size:14px;line-height:1.55;animation:tpRise .35s cubic-bezier(.2,.8,.2,1)}
@@ -201,7 +199,6 @@ h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
 </section>
 <section id="hist" hidden>
   <button class="rescan" id="scanBtn4">⟳ Refresh</button>
-  <div id="recOut"></div>
   <div id="hOut"></div>
 </section>
 </main>
@@ -209,7 +206,20 @@ h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
 <style>
 .chart{position:relative;margin-bottom:12px;border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:10px 4px 6px 10px}
 .chart canvas{display:block;width:100%;height:230px}
-.chart .cap{display:flex;justify-content:space-between;padding:0 10px 4px 2px;font-size:12px;color:var(--mute)}
+.chart .cap{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 8px 6px 2px;font-size:12px;color:var(--mute)}
+.chart canvas{cursor:zoom-in}
+.cfull{flex:none;border:1px solid rgba(34,211,238,.45);background:var(--panel2);color:var(--cyan);border-radius:999px;font:700 11px var(--ui);padding:5px 10px;min-height:30px}
+.hhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.hhead h3{margin:0}
+.fc{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left))}
+.fc[hidden]{display:none}
+.fc-head{display:flex;align-items:center;gap:8px}
+.fc-title{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fc-head .seg{margin-left:auto;flex:none}.fc-head .seg button{padding:6px 9px;min-height:36px;font-size:12px}
+.fc-x{width:38px;height:38px;flex:none;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:15px}
+.fc-leg{font-size:11px;color:var(--mute);padding:8px 2px 6px;min-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#fcChart{flex:1;min-height:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:none}
+.fc-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--mute);padding-top:8px;line-height:1.35}
+.fc-foot .rbtn{flex:none;min-height:36px;padding:0 12px}
 details{border:1px solid var(--line);border-radius:18px;background:var(--panel);margin-bottom:12px}
 summary{list-style:none;padding:14px 16px;font-weight:700;display:flex;justify-content:space-between;cursor:pointer;min-height:48px}
 summary::-webkit-details-marker{display:none}
@@ -261,6 +271,14 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
   </div>
 </details>
 <footer>Live data from Kraken. <span id="src"></span><br><a href="#" id="helpLink">How to read this</a> · For learning and paper trading only. Not financial advice.</footer>
+<div class="fc" id="fc" hidden role="dialog" aria-modal="true" aria-labelledby="fcTitle">
+  <div class="fc-head"><div class="fc-title" id="fcTitle">Chart</div>
+    <div class="seg" id="fcTf"><button data-tf="15">15m</button><button data-tf="60">1H</button><button data-tf="240">4H</button><button data-tf="1440">1D</button></div>
+    <button class="fc-x" id="fcClose" aria-label="Close the chart">✕</button></div>
+  <div class="fc-leg num" id="fcLegend"></div>
+  <div id="fcChart"></div>
+  <div class="fc-foot"><span id="fcNote"></span><button class="rbtn" id="fcFit">Latest</button></div>
+</div>
 <div class="sheet" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
 <div class="sheet-in">
 <div class="sheet-head"><h2 id="helpTitle">How to read TrendPulse</h2><button id="helpClose" aria-label="Close">✕</button></div>
@@ -294,9 +312,11 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <h4>◆ TP 4H</h4>
 <p>The 4-hour trend version (v3.1), for gold and BTC. It needs the 4H trend, the daily trend and a strong move (ADX) to agree. Target 5R, a 3-step stop ladder, and it exits if the 4H trend flips. The alert box tells you when to move your stop.</p>
 
+<h4>⤢ Full chart</h4>
+<p>Tap <b>⤢ Full chart</b> on any small chart. Pinch (or scroll) to zoom, drag to move back in time, and hold a finger on a candle to read its prices at the top. Switch between 15m, 1H, 4H and 1D. Lines show the current trade (entry, target, stop, ladder steps); arrows show past signals with their result. <b>Latest</b> jumps back to now.</p>
+
 <h4>☰ History</h4>
-<p><b>Live track record</b>: your watcher saves every signal the moment it fires and follows it to its result. Each saved entry has a fingerprint linked to the one before, so 🔒 means nothing was changed or removed afterwards. To turn it on: add your watcher link in Settings, then in Cloudflare create a D1 database and bind it to your Worker as <b>DB</b>.</p>
-<p><b>Signal history</b>: every signal the rules gave on the recent candles, with ✓ or ✕ and the result. It's worked out afterwards, so it's a replay, not proof.</p>
+<p>Every signal the rules gave on the recent candles (TP 4H: its last months), with ✓ or ✕ and the result in R after fees. Filter by brain at the top. It's worked out afterwards from the candles, so it's a replay, not proof.</p>
 
 <h4>Colours and labels</h4>
 <p><b class="up">Green</b> = up / win, <b class="dn">red</b> = down / loss, <b class="au">yellow</b> = careful. A green box under a signal means that setting made money on months of data it was never tuned on; a yellow "practice only" box means it didn't beat the fees.</p>
@@ -305,7 +325,7 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <p>Enter how many dollars you risk per trade, your daily loss limit (Kraken Prop: 3% of the starting balance) and today's losses. Every BUY/SELL then shows how much to buy or sell so a stop-out costs exactly your risk, fees included, and warns you before you break the daily limit.</p>
 
 <h4>Settings</h4>
-<p><b>Mode</b> sets the score Quick needs (Strict tested best). <b>Auto-scan</b> rescans when each candle closes while the app is open. <b>Sound</b> plays a chime for a new BUY or SELL (iPhone: silent mode off). <b>Watcher link</b> connects your Cloudflare watcher for real futures prices and the live record.</p>
+<p><b>Mode</b> sets the score Quick needs (Strict tested best). <b>Auto-scan</b> rescans when each candle closes while the app is open. <b>Sound</b> plays a chime for a new BUY or SELL (iPhone: silent mode off). <b>Watcher link</b> connects your Cloudflare watcher so signals use Kraken's real futures prices.</p>
 
 <p class="mu" style="margin-top:18px">For learning and paper trading only. Past results don't promise future ones. Not financial advice.</p>
 </div>
