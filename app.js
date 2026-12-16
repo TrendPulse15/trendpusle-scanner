@@ -5,12 +5,18 @@
   const fin = Number.isFinite;
   // pair = Kraken candles used for the maths · ws = Kraken futures product whose index price is shown live
   const MK = {
-    gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD', word: 'gold',
+    gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD', word: 'gold', edge: true,
+      quickTest: 'Tested on 3.3 years of Kraken gold: Strict (grade A) signals were profitable on months the settings never saw (profit factor 1.34).',
+      tpTest: 'Tested on 3.3 years of Kraken gold: profitable on months the settings never saw (profit factor 1.26), every year positive.',
       v3: 'Tested on 3.3 years of Kraken gold (Aug 2023 – Dec 2026): 88 trades, profit factor 1.82, +38.7R after fees.',
       src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
-    btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin',
+    btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', edge: false,
+      quickTest: 'Practice only: on 4 years of Kraken BTC no 15m setting beat the fees. For BTC, use TP 4H.',
+      tpTest: 'Practice only: on 4 years of Kraken BTC no 15m setting beat the fees. For BTC, use TP 4H.',
       v3: 'Tested on 5.4 years of Kraken BTC (Jul 2021 – Dec 2026): 128 trades, profit factor 1.60, +43.6R after fees, every year profitable.', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
-    spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500',
+    spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500', edge: false,
+      quickTest: 'Practice only: on a year of Kraken S&P data no 15m setting beat the fees.',
+      tpTest: 'Practice only: on a year of Kraken S&P data no 15m setting beat the fees.',
       src: 'S&P 500 signals use Kraken’s SPYx candles (tokenized S&P 500 fund, about the index ÷ 10). Prices are SPYx prices; the % moves match the index.' },
   };
   const store = {
@@ -18,7 +24,7 @@
     set(k, v) { try { localStorage.setItem('tp.' + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
   };
   const S = {
-    market: store.get('market', 'gold'), tab: store.get('tab', 'quick'), mode: store.get('mode', 'Quick'), auto: store.get('auto', false),
+    market: store.get('market', 'gold'), tab: store.get('tab', 'quick'), mode: store.get('mode2', 'Strict'), auto: store.get('auto', false),
     raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
   };
   if (!MK[S.market]) S.market = 'gold';
@@ -160,7 +166,9 @@
       `<div class="card rows"><div class="row"><span class="k">Best entry</span><span class="v" id="qEntry"></span></div>` +
       `<div class="row"><span class="k">Valid for</span><span class="v num" id="qValid"></span></div>` +
       `<div class="tiles"><div class="tile"><div class="k">Target</div><div class="v num up">${d ? '+' + q.tpPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.tp)) : 'no trade'}</div></div>` +
-      `<div class="tile"><div class="k">Stop</div><div class="v num dn">${d ? '−' + q.slPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.sl)) : 'no trade'}</div></div></div></div>` +
+      `<div class="tile"><div class="k">Stop</div><div class="v num dn">${d ? '−' + q.slPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.sl)) : 'no trade'}</div></div></div>` +
+      (d ? `<div class="mu" style="font-size:12px;margin-top:8px">If neither is hit, close the trade after ${q.holdH} hours.</div>` : '') +
+      `<div class="edge ${MK[S.market].edge && S.mode === 'Strict' ? 'ok' : 'no'}">${MK[S.market].edge && S.mode !== 'Strict' ? 'Only Strict mode was profitable in testing. Quick and Balanced show more signals but lost money.' : MK[S.market].quickTest}</div></div>` +
       chartBox('qChart', d ? 'Entry, target and stop' : 'Price and pulse line') +
       `<details${store.get('whyOpen', false) ? ' open' : ''} id="whyBox"><summary>Why ${word}?</summary><div class="why">${why.map((w) => `<div><span>${w[0]}</span>${w[1]}<span class="num">${w[2]}</span></div>`).join('')}</div></details>`;
     $('#whyBox').addEventListener('toggle', (e) => store.set('whyOpen', e.target.open));
@@ -177,7 +185,7 @@
     let html = '';
     if (t.state === 'waiting') {
       const lk = t.trendUp ? 'up' : t.trendDn ? 'dn' : 'mu';
-      const trig = t.trendUp ? `<span class="up">BUY</span> if a 15m candle closes above` : t.trendDn ? `<span class="dn">SELL</span> if a 15m candle closes below` : 'No 1H trend yet';
+      const trig = t.trendUp ? `<span class="up">BUY</span> if a 15m candle closes above (and confidence 60%+)` : t.trendDn ? `<span class="dn">SELL</span> if a 15m candle closes below (and confidence 60%+)` : 'No 1H trend yet';
       const lvl = t.trendUp ? t.trigHigh : t.trendDn ? t.trigLow : NaN;
       html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">No trade open · watching for a breakout</div><div class="since num" id="tSince"></div></div>${ring(t.lean, HEX[lk], true)}</div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${trig}</span><span class="v num">${fmt(disp(lvl))}</span></div>` +
@@ -208,7 +216,8 @@
       `<div class="rows" style="margin-top:8px"><div class="row"><span class="k">Confidence 60%+</span><span class="v">${wr(t.hiW, hiT)} win · ${hiT} trades</span></div>` +
       `<div class="row"><span class="k">Confidence under 60%</span><span class="v">${wr(t.loW, loT)} win · ${loT} trades</span></div>` +
       (t.last ? `<div class="row"><span class="k">Last finished trade</span><span class="v ${t.last.win ? 'up' : 'dn'}">${t.last.win ? '✓ TP' : '✕ SL'} · ${t.last.pct >= 0 ? '+' : '−'}${Math.abs(t.last.pct).toFixed(2)}%</span></div>` : '') +
-      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side).</div></div>`;
+      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side). Rules: stop 3 ATR, target 2R, confidence 60%+, no weekends.</div>` +
+      `<div class="edge ${MK[S.market].edge ? 'ok' : 'no'}">${MK[S.market].tpTest}</div></div>`;
     out.innerHTML = html;
     drawTPChart();
   }
@@ -508,7 +517,7 @@
   });
   $('#mode').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    S.mode = b.dataset.v; store.set('mode', S.mode);
+    S.mode = b.dataset.v; store.set('mode2', S.mode);
     if (S.raw) compute(); else render();
   });
   $('#auto').addEventListener('change', (e) => { S.auto = e.target.checked; store.set('auto', S.auto); });

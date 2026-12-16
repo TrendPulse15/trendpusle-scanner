@@ -120,7 +120,7 @@
     const isIndex = market === 'spx';
     const kind = isGold ? 'gold' : isIndex ? 'index' : 'crypto';
     const mode = o.mode || 'Quick';
-    const thr = mode === 'Strict' ? 70 : mode === 'Balanced' ? 55 : 40;
+    const thr = mode === 'Strict' ? 75 : mode === 'Balanced' ? 55 : 40;     // Strict (75) is the tested setting
     const n = C.length;
     const forming = C[n - 1].t + 900 > now;
     const k = forming ? n - 2 : n - 1;           // last CLOSED candle
@@ -187,7 +187,7 @@
       const qRaw = (20 * vHTF + 15 * vFlow + 12 * vRsi + 12 * vMacd + 10 * vVwap + 11 * vCdlQ + 10 * vDxy) / (isGold ? 90 : 80) * 100;
       const qConf = Math.min(100, Math.abs(qRaw) * q);
       const spike = rng > 3 * (fin(atr14[i - 1]) ? atr14[i - 1] : atr14[i]);
-      const wkdBlock = (isGold || isIndex) && ss.wkd;
+      const wkdBlock = ss.wkd;                       // weekends lost money in testing on every market
       const buyOK = qRaw > 0 && qConf >= thr && x.c > x.o && r14[i] < 78 && !spike && !wkdBlock;
       const sellOK = qRaw < 0 && qConf >= thr && x.c < x.o && r14[i] > 22 && !spike && !wkdBlock;
 
@@ -206,7 +206,9 @@
       F.push({ t, vH1, vH4, vHTF, vFlow, vRsi, vMacd, vVwap, vCdl: vCdlQ, vDxy, eurChg: eurChg[i], rsi: r14[i], hist: hs, e9: e9[i], e21: e21[i],
         vwap: vwap[i], adx: adx14[i], volR: vr, sess: ss, qRaw, qConf, spike, wkdBlock, buyOK, sellOK,
         stUp, stDn, hh, ll, atr10: a10, atr14: atr14[i], confUp, confDn,
-        longCond: stUp && x.c > hh, shortCond: stDn && x.c < ll });
+        longCond: stUp && x.c > hh, shortCond: stDn && x.c < ll,
+        // tested filter (Dec 2026 research): only confidence 60%+ and no weekends
+        tpLong: stUp && x.c > hh && confUp >= 60 && !ss.wkd, tpShort: stDn && x.c < ll && confDn >= 60 && !ss.wkd });
     }
 
     return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim() };
@@ -223,7 +225,7 @@
       else if (v.qConf < thr) reason = `Leaning ${lean} · needs ${thr}%`;
       else if ((v.qRaw > 0 && v.rsi >= 78) || (v.qRaw < 0 && v.rsi <= 22)) reason = 'Too stretched · don’t chase';
       else reason = 'Candle didn’t confirm';
-      const a = v.atr14, slMult = 1.2, tpR = 1.5;
+      const a = v.atr14, slMult = 3, tpR = 2;        // tested: stop 3 ATR, target 2R, close after 8 h (was 1.2 ATR / 1.5R)
       // How long the same verdict has held: count back over closed candles with the same answer
       const dirAt = (i) => (F[i] ? (F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0) : null);
       let s = k;
@@ -235,13 +237,13 @@
         edge: d ? x.c + d * 0.25 * a : N, bail: d ? x.c - d * 0.5 * a : N,
         tp: d ? x.c + d * slMult * a * tpR : N, sl: d ? x.c - d * slMult * a : N,
         tpPct: slMult * a * tpR / x.c * 100, slPct: slMult * a / x.c * 100,
-        candleEnd: C[k].t + 1800, f: v,
+        candleEnd: C[k].t + 1800, holdH: 8, f: v,
       };
     }
 
     // ───── Trend Pulse 15: replay the indicator's one-trade-at-a-time logic ─────
     function tp15Sim() {
-      const slMult = 3, rr = 1, latePct = 50, maxBars = 4;
+      const slMult = 3, rr = 2, latePct = 50, maxBars = 4;   // tested: target 2R (was 1R)
       const fee = isGold ? 0.02 : 0.04;
       let tDir = 0, tE = N, tSL = N, tTP = N, tBar = -1, tTime = 0, tConf = N, zoneOn = false, missReason = '';
       let since = C[Math.max(60, fStart)].t, sinceApprox = false, sinceAtLeast = true;   // when the current state began
@@ -265,8 +267,8 @@
             since = x.t; sinceApprox = true; sinceAtLeast = false;          // hit somewhere inside this candle
           }
         }
-        const buySig = closed && tDir === 0 && v.longCond;
-        const sellSig = closed && tDir === 0 && v.shortCond && !buySig;
+        const buySig = closed && tDir === 0 && v.tpLong;
+        const sellSig = closed && tDir === 0 && v.tpShort && !buySig;
         if (zoneOn) {
           const late = tE + (tTP - tE) * latePct / 100;
           const tooLate = tDir === 1 ? x.h >= late : tDir === -1 ? x.l <= late : false;

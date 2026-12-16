@@ -32,3 +32,11 @@ For learning and paper trading only. Not financial advice.
 ## Telegram alerts (optional)
 
 `alerts/telegram-worker.js` is a Cloudflare Worker that checks Kraken a minute after every 15m candle closes and messages you on Telegram when Trend Pulse 15 fires, Quick scan gives a grade-A BUY/SELL, or Trend Pulse 4H signals, reaches a stop-ladder step or closes a trade (cron minutes 5 = gold, 6 = BTC). It's built from `engine.js` + `alerts/worker-main.js` by `alerts/build.sh`. Rebuild it after changing the engine.
+
+## Research (Dec 2026)
+
+Both 15m brains were replayed on every candle of Kraken history (BTC Dec 2022 – Dec 2026, gold Aug 2023 – Dec 2026, S&P Dec 2025 – Dec 2026). Settings were chosen on the oldest 60% and checked on the newest 40%, which they never saw.
+
+- Re-weighting the factors barely helped: a combined model ranked winners about as well as the existing confidence score (AUC ~0.52).
+- What mattered was target size versus fees, confidence and weekends. New rules: Quick stop 3 ATR, target 2R, close after 8 h, Strict mode = 75%; TP15 target 2R (stop 3 ATR), only confidence 60%+, no weekends.
+- Gold: profitable on the unseen months (TP15 profit factor 1.26, Quick Strict 1.34). BTC and S&P: no 15m setting beat the fees; the app labels them practice only. For BTC use Trend Pulse 4H.

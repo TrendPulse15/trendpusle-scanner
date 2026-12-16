@@ -12,7 +12,7 @@
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
 const MARKET = {
-  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1' },
+  gold: { pair: 'PAXGUSD', label: 'GOLD', dp: 2, index: 'PF_XAUUSD', min: '1', edge: true },
   btc: { pair: 'XBTUSD', label: 'BTC', dp: 1, min: '2' },
   spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', label: 'S&P 500 (SPYx)', dp: 2, min: '4' },
 };
@@ -60,6 +60,7 @@ async function check(market, env, force) {
   const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
+  const tag = m.edge ? '' : '\n<i>Practice only: no tested edge on this market at 15m.</i>';
 
   // Trend Pulse 15: a new breakout signal on the candle that just closed
   const t = r.tp15;
@@ -70,7 +71,7 @@ async function check(market, env, force) {
       `Entry: <b>${fmt(t.entry)}</b>  · enter within 60 min\n` +
       `Take profit: ${fmt(t.tp)}  (+${t.tpPct.toFixed(2)}%)\n` +
       `Stop loss: ${fmt(t.sl)}  (−${t.slPct.toFixed(2)}%)\n` +
-      `Too late past: ${fmt(t.late)}`);
+      `Too late past: ${fmt(t.late)}` + tag);
   }
 
   // Quick scan: only strong (grade A by default) BUY/SELL on the candle that just closed
@@ -80,7 +81,7 @@ async function check(market, env, force) {
     msgs.push(`⚡ <b>QUICK ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  ${Math.round(q.conf)}% (grade ${q.grade})\n` +
       `Best entry: ${buy ? 'up to' : 'down to'} <b>${fmt(q.edge)}</b>  · valid until the next candle closes\n` +
       `Target: +${q.tpPct.toFixed(2)}% (${fmt(q.tp)})\n` +
-      `Stop: −${q.slPct.toFixed(2)}% (${fmt(q.sl)})`);
+      `Stop: −${q.slPct.toFixed(2)}% (${fmt(q.sl)})\nIf neither is hit, close after ${q.holdH} hours.` + tag);
   }
 
   const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} ${Math.round(q.conf)}% · ` +
