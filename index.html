@@ -130,12 +130,6 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 .vword{font-size:40px;font-weight:800;line-height:1;letter-spacing:.02em}
 .vsub{margin-top:6px;font-size:13px;color:var(--mute)}
 .since{margin-top:8px;font-size:12px;color:var(--cyan);font-weight:700}
-.size{margin-top:10px;padding:12px 14px;border-radius:14px;background:rgba(34,211,238,.07);border:1px solid rgba(34,211,238,.4)}
-.size.warn{background:rgba(255,201,74,.08);border-color:rgba(255,201,74,.5)}
-.size.bad{background:rgba(255,77,109,.10);border-color:rgba(255,77,109,.55);color:var(--bear);font-size:13px}
-.szk{font-size:12px;color:var(--mute)}
-.szv{font-size:22px;font-weight:700;color:var(--cyan);margin:2px 0}
-.szs{font-size:12px;line-height:1.5;margin-top:2px}
 .rsum{font-size:13px;line-height:1.5;padding:10px 12px;border-radius:10px;background:var(--panel2)}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .set .fields label{display:grid;gap:4px;font-size:12px;color:var(--mute);justify-content:stretch;min-height:0}
@@ -247,28 +241,6 @@ details[open] summary::after{content:"－"}
 .sw:checked{background:var(--bull)}.sw:checked::after{left:23px}
 footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-height:1.6}
 </style>
-<details id="riskBox">
-  <summary>Risk &amp; position size</summary>
-  <div class="set">
-    <div class="rsum" id="riskSum"></div>
-    <div class="fields">
-      <label>Risk per trade ($)<input id="rUsd" type="number" inputmode="decimal" min="0" step="1"></label>
-      <label>Daily loss limit ($)<input id="rLimit" type="number" inputmode="decimal" min="0" step="1"></label>
-      <label>Account size ($)<input id="rAcct" type="number" inputmode="decimal" min="0" step="100"></label>
-      <label>Lost so far today ($)<input id="rLost" type="number" inputmode="decimal" min="0" step="1" placeholder="0"></label>
-    </div>
-    <button class="rbtn" id="rReset">New day: reset today's losses</button>
-    <div class="mu" style="font-size:12px">Kraken Prop's daily limit is 3% of your starting balance ($150 on a $5,000 account). The app also resets "lost today" at midnight UTC, but check when Kraken Prop resets it. Sizes include Kraken's fees, so a stop-out costs exactly your risk.</div>
-    <h3 style="margin:6px 0 0">SIZE CALCULATOR FOR YOUR OWN TRADE</h3>
-    <div class="fields">
-      <label>Entry price<input id="mcEntry" type="number" inputmode="decimal" step="any"></label>
-      <label>Stop price<input id="mcStop" type="number" inputmode="decimal" step="any"></label>
-      <label>Target price (optional)<input id="mcTarget" type="number" inputmode="decimal" step="any"></label>
-      <label>Unit<span class="num" id="mcUnit" style="padding:12px 0;font-weight:700"></span></label>
-    </div>
-    <div id="mcOut"></div>
-  </div>
-</details>
 <details id="settings">
   <summary>Settings</summary>
   <div class="set">
@@ -353,10 +325,7 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <p><b class="up">Green</b> = up / win, <b class="dn">red</b> = down / loss, <b class="au">yellow</b> = careful. A green box under a signal means that setting made money on months of data it was never tuned on; a yellow "practice only" box means it didn't beat the fees.</p>
 
 <h4>🧮 Trade calculator</h4>
-<p>The 🧮 button (top right) works out a trade by hand for gold or BTC: pick Buy or Sell, the entry price (↻ Live fills in Kraken's price), your position size in coins or dollars, and take profit and stop loss in %. It shows what you'd win at the target and lose at the stop, after Kraken Prop fees, plus how often you'd need to win to break even and how the loss compares with your daily limit.</p>
-
-<h4>Risk &amp; position size</h4>
-<p>Enter how many dollars you risk per trade, your daily loss limit (Kraken Prop: 3% of the starting balance) and today's losses. Every BUY/SELL then shows how much to buy or sell so a stop-out costs exactly your risk, fees included, and warns you before you break the daily limit.</p>
+<p>The 🧮 button (top right) works out a trade by hand for gold or BTC: pick Buy or Sell, the entry price (↻ Live fills in Kraken's price), your position size in coins or dollars, and take profit and stop loss in %. It shows what you'd win at the target and lose at the stop, after Kraken Prop fees, plus how often you'd need to win to break even.</p>
 
 <h4>Settings</h4>
 <p><b>Mode</b> sets the score Quick needs (Strict tested best). <b>Auto-scan</b> rescans when each candle closes while the app is open. <b>Sound</b> plays a chime for a new BUY or SELL (iPhone: silent mode off). <b>Watcher link</b> connects your Cloudflare watcher so signals use Kraken's real futures prices. <b>Notifications</b> (under it) send alerts to this phone even when the app is closed: pick your markets, tap Turn on and allow notifications. On iPhone this only works in the app opened from your Home Screen icon (iOS 16.4 or newer).</p>
@@ -367,7 +336,7 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 </div>
 
 </div>
-<script src="engine.js?v=17"></script>
-<script src="app.js?v=17"></script>
+<script src="engine.js?v=18"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

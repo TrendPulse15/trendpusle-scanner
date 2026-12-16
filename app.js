@@ -37,11 +37,6 @@
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
   if (!MK[S.market]) S.market = 'gold';
-  // Risk settings: risk per trade, daily loss limit (Kraken Prop: 3% of starting balance), account size, loss so far today
-  const utcDay = () => new Date().toISOString().slice(0, 10);
-  S.risk = Object.assign({ usd: 20, limit: 150, acct: 5000 }, store.get('risk', {}));
-  S.lost = store.get('lost', { d: utcDay(), usd: 0 });
-  if (S.lost.d !== utcDay()) S.lost = { d: utcDay(), usd: 0 };
 
   // ───── Formatting ─────
   const fmt = (x) => fin(x) ? x.toLocaleString('en-US', { minimumFractionDigits: MK[S.market].dp, maximumFractionDigits: MK[S.market].dp }) : '—';
@@ -202,31 +197,6 @@
     return `<div class="card"><b class="au">Couldn't reach Kraken</b><div class="mu" style="font-size:13px;margin-top:4px">${S.err.replace(/[<>&]/g, '')}. Check your connection and tap scan again.</div></div>`;
   }
 
-  // ───── Position size ─────
-  const usd = (x) => '$' + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  function sizeCalc(entry, stop, target) {
-    const m = MK[S.market], fee = m.fee / 100, dist = Math.abs(entry - stop);
-    if (!(entry > 0) || !(dist > 0)) return null;
-    if (S.lost.d !== utcDay()) S.lost = { d: utcDay(), usd: 0 };
-    const room = Math.max(0, S.risk.limit - S.lost.usd);
-    const risk = Math.min(S.risk.usd, room);
-    const qty = risk / (dist + fee * (entry + stop));              // loss at the stop, both fees included = risk
-    const win = fin(target) ? qty * Math.abs(target - entry) - qty * fee * (entry + target) : NaN;
-    return { qty, pos: qty * entry, risk, win, room, capped: risk < S.risk.usd, blocked: room <= 0, lev: qty * entry / S.risk.acct,
-      left: S.risk.usd > 0 ? Math.floor(room / S.risk.usd) : 0, fees: qty * fee * 2 * entry };
-  }
-  function sizeHtml(entry, stop, target, side) {
-    const z = sizeCalc(entry, stop, target), m = MK[S.market];
-    if (!z) return '';
-    if (z.blocked) return `<div class="size bad"><b>Daily loss limit reached</b><div>You've lost ${usd(S.lost.usd)} today, the full ${usd(S.risk.limit)} limit. No more trades today.</div></div>`;
-    return `<div class="size${z.capped ? ' warn' : ''}"><div class="szk">Position size at ${usd(z.risk)} risk</div>` +
-      `<div class="szv num">${side} ${z.qty.toLocaleString('en-US', { maximumFractionDigits: m.qdp, minimumFractionDigits: m.qdp })} ${m.unit}</div>` +
-      `<div class="szs">≈ ${usd(z.pos)} position${z.lev > 1 ? ` · <b class="au">${z.lev.toFixed(1)}× your account (needs leverage)</b>` : ` · ${(z.lev * 100).toFixed(0)}% of your account`}</div>` +
-      `<div class="szs">Lose <b class="dn">${usd(z.risk)}</b> at the stop · win <b class="up">${fin(z.win) ? usd(z.win) : '—'}</b> at the target · fees included</div>` +
-      (z.capped ? `<div class="szs au">Only ${usd(z.room)} left before today's ${usd(S.risk.limit)} limit, so the size is cut to fit.</div>` :
-        `<div class="szs mu">${usd(z.room)} left today before the ${usd(S.risk.limit)} daily limit · room for ${z.left} full loss${z.left === 1 ? '' : 'es'}</div>`) + '</div>';
-  }
-
   // ───── Win chance wording ─────
   function wcText(wc, ifTaken, brain) {
     if (!wc) return brain === 'tp15' ? 'Scores under 60 aren\u2019t traded, so there\u2019s no track record for them.' : 'Too weak to trade: no track record at this score.';
@@ -273,7 +243,7 @@
       `<div class="tiles"><div class="tile"><div class="k">Target</div><div class="v num up">${d ? '+' + q.tpPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.tp)) : 'no trade'}</div></div>` +
       `<div class="tile"><div class="k">Stop</div><div class="v num dn">${d ? '−' + q.slPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.sl)) : 'no trade'}</div></div></div>` +
       (d ? `<div class="steps">${q.steps.map((s, i) => `<div>at ${fmt(disp(s.trigP))}<b>stop → ${fmt(disp(s.lockP))}</b></div>`).join('')}</div>` +
-        `<div class="mu" style="font-size:12px;margin-top:8px">Stop ladder: when price reaches each level, move your stop there (locks +0.5R, +1.5R, +2.5R). If nothing is hit, close the trade after ${q.holdH} hours.</div><div id="qSize"></div>` : '') +
+        `<div class="mu" style="font-size:12px;margin-top:8px">Stop ladder: when price reaches each level, move your stop there (locks +0.5R, +1.5R, +2.5R). If nothing is hit, close the trade after ${q.holdH} hours.</div>` : '') +
       `<div class="edge ${MK[S.market].edge && S.mode === 'Strict' ? 'ok' : 'no'}">${MK[S.market].edge && S.mode !== 'Strict' ? MK[S.market].quickOther : MK[S.market].quickTest}</div></div>` +
       chartBox('qChart', d ? 'Entry, target and stop' : 'Price and pulse line') +
       `<details${store.get('whyOpen', false) ? ' open' : ''} id="whyBox"><summary>Why ${word}?</summary><div class="why">${why.map((w) => `<div><span>${w[0]}</span>${w[1]}<span class="num">${w[2]}</span></div>`).join('')}</div></details>`;
@@ -310,7 +280,7 @@
         `<div class="row"><span class="k">Take profit</span><span class="v num up">${fmt(disp(t.tp))} · +${t.tpPct.toFixed(2)}%</span></div>` +
         `<div class="row"><span class="k">Stop loss</span><span class="v num dn">${fmt(disp(t.sl))} · −${t.slPct.toFixed(2)}%</span></div>` +
         (enter ? `<div class="row"><span class="k">Too late past</span><span class="v num au">${fmt(disp(t.late))}</span></div>` +
-          `<div class="row"><span class="k">Time left to enter</span><span class="v num" id="tCount"></span></div><div id="tSize"></div>` : '') +
+          `<div class="row"><span class="k">Time left to enter</span><span class="v num" id="tCount"></span></div>` : '') +
         `<div class="row"><span class="k">Win chance</span><span class="v">${t.wcTrade ? t.wcTrade.p.toFixed(0) + '% · ' : ''}score ${Math.round(t.conf)} (${t.grade})</span></div>` +
         `<div class="wcline" style="padding:0 4px">${wcText(t.wcTrade, false, 'tp15')}</div></div>`;
     }
@@ -373,7 +343,7 @@
         `<div class="row"><span class="k">Target (${rules.rr}R)</span><span class="v num up">${fmt(disp(t.tp))} · +${pc(t.tp)}</span></div>` +
         (fin(t.nextTrig) ? `<div class="row"><span class="k">Next step</span><span class="v num au">at ${fmt(disp(t.nextTrig))} → stop to ${fmt(disp(t.nextLock))}</span></div>` : '') +
         (enter ? `<div class="row"><span class="k">Too late past</span><span class="v num au">${fmt(disp(t.late))}</span></div><div class="row"><span class="k">Time left to enter</span><span class="v num" id="vCount"></span></div>` : '') +
-        (enter ? '<div id="vSize"></div>' : '') + `<div class="steps">${rules.steps.map((s, i) => `<div class="${t.step > i ? 'hit' : ''}">${t.step > i ? '✓ ' : ''}at +${s[0]}R<b>stop → +${s[1]}R</b></div>`).join('')}</div></div>`;
+        `<div class="steps">${rules.steps.map((s, i) => `<div class="${t.step > i ? 'hit' : ''}">${t.step > i ? '✓ ' : ''}at +${s[0]}R<b>stop → +${s[1]}R</b></div>`).join('')}</div></div>`;
     }
     html += chartBox('vChart', 'TP 4H levels and signals', 'last 7 days · 4H');
     const n = v.trades.length, wr = n ? Math.round(100 * v.wins / n) + '%' : '—';
@@ -491,9 +461,6 @@
       }
     }
     // Position sizes follow the live price
-    const qz = $('#qSize'); if (qz && q.d && !stale) qz.innerHTML = sizeHtml(disp(px), disp(q.sl), disp(q.tp), q.d === 1 ? 'Buy' : 'Sell');
-    const tz = $('#tSize'); if (tz && t.dir) tz.innerHTML = sizeHtml(disp(px), disp(t.sl), disp(t.tp), t.dir === 1 ? 'Buy' : 'Sell');
-    const vz = $('#vSize'); if (vz && v && v.trade && v.trade.d) vz.innerHTML = sizeHtml(disp(px), disp(v.trade.sl), disp(v.trade.tp), v.trade.d === 1 ? 'Buy' : 'Sell');
     if (S.tab === 'quick' && $('#qChart')) drawQuickChart();
     if (S.tab === 'tp15' && $('#tChart')) drawTPChart();
     if (S.tab === 'v3' && $('#vChart')) drawV3Chart();
@@ -987,11 +954,6 @@
       html += `Reward : risk <b>1 : ${(win / -loss).toFixed(2)}</b> after fees · you need to win <b>${be.toFixed(0)}%</b> of trades like this to break even.<br>`;
     } else if (tp > 0 && !(win > 0)) html += '<b class="dn">The target is too close: fees eat the whole win.</b><br>';
     html += `${C0.dir === 1 ? 'Buy' : 'Sell'} ${pxf(qty, k.qdp)} ${k.unit} (${money(notional)}) at ${pxf(e, k.dp)} · fees ${k.fee}% per side.`;
-    if (sl > 0) {
-      if (S.lost.d !== utcDay()) S.lost = { d: utcDay(), usd: 0 };
-      const room = Math.max(0, S.risk.limit - S.lost.usd), L = -loss;
-      html += `<br>${L > room ? `<b class="dn">⚠️ A stop-out (${money(L)}) is more than the ${money(room)} you have left of today’s ${money(S.risk.limit)} limit.</b>` : `A stop-out uses ${(L / Math.max(S.risk.limit, 1e-9) * 100).toFixed(0)}% of your ${money(S.risk.limit)} daily limit${S.lost.usd ? ` (${money(room)} left today)` : ''}.`}`;
-    }
     out.innerHTML = html + '</div>';
   }
   function calcOpen(on) {
@@ -1092,27 +1054,6 @@
       scan();                                                         // keeps working on Kraken spot prices meanwhile
     }
   });
-
-  // ───── Risk settings + manual size calculator ─────
-  const num = (id) => { const x = parseFloat(String($(id).value).replace(',', '.')); return fin(x) ? x : NaN; };
-  function riskUI() {
-    if (S.lost.d !== utcDay()) S.lost = { d: utcDay(), usd: 0 };
-    const room = Math.max(0, S.risk.limit - S.lost.usd);
-    $('#riskSum').innerHTML = `Risk <b>${usd(S.risk.usd)}</b> a trade · <b>${usd(room)}</b> left today of your ${usd(S.risk.limit)} limit · room for <b>${S.risk.usd > 0 ? Math.floor(room / S.risk.usd) : 0}</b> full loss${S.risk.usd > 0 && Math.floor(room / S.risk.usd) === 1 ? '' : 'es'}`;
-    const e = num('#mcEntry'), s = num('#mcStop'), t = num('#mcTarget');
-    $('#mcOut').innerHTML = fin(e) && fin(s) && e !== s ? sizeHtml(e, s, t, e > s ? 'Buy' : 'Sell') : `<div class="mu" style="font-size:13px">Type an entry and a stop price for ${MK[S.market].word} to get a size.</div>`;
-    $('#mcUnit').textContent = MK[S.market].unit;
-  }
-  $('#rUsd').value = S.risk.usd; $('#rLimit').value = S.risk.limit; $('#rAcct').value = S.risk.acct; $('#rLost').value = S.lost.usd || '';
-  ['#rUsd', '#rLimit', '#rAcct'].forEach((id) => $(id).addEventListener('input', () => {
-    const k = { '#rUsd': 'usd', '#rLimit': 'limit', '#rAcct': 'acct' }[id], x = num(id);
-    if (fin(x) && x >= 0) { S.risk[k] = x; store.set('risk', S.risk); riskUI(); tick(); }
-  }));
-  $('#rLost').addEventListener('input', () => { const x = num('#rLost'); S.lost = { d: utcDay(), usd: fin(x) && x > 0 ? x : 0 }; store.set('lost', S.lost); riskUI(); tick(); });
-  $('#rReset').addEventListener('click', () => { S.lost = { d: utcDay(), usd: 0 }; store.set('lost', S.lost); $('#rLost').value = ''; riskUI(); tick(); });
-  ['#mcEntry', '#mcStop', '#mcTarget'].forEach((id) => $(id).addEventListener('input', riskUI));
-  $('#mkt').addEventListener('click', () => setTimeout(riskUI, 0));
-  riskUI();
 
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
