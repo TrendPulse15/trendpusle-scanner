@@ -138,6 +138,25 @@
   }
   const trackV3 = (market) => { const v = CAL.v3[market]; return v ? { p: v[0], n: v[1], avgR: v[2], span: v[3] } : null; };
 
+  // ───── Following one trade candle by candle (history list in the app, live record in the watcher) ─────
+  // Same order as the backtests: stop first (conservative), then target, then the stop ladder, then the time limit.
+  function newTrade(o) {
+    const { d, e, risk, tpR, fee } = o;
+    return { d, e, risk, sl: e - d * risk, sl0: e - d * risk, tp: e + d * risk * tpR, best: e, n: 0, ladder: o.ladder || [], maxBars: o.maxBars || 0, fee };
+  }
+  function stepTrade(s, x) {                         // x = the next CLOSED 15m candle; returns null while the trade is open
+    s.n++;
+    const done = (px, why) => ({ px, why, t: x.t + 900, R: (px - s.e) * s.d / s.risk - 2 * (s.fee / 100) * s.e / s.risk });
+    if (s.d === 1 ? x.l <= s.sl : x.h >= s.sl) return done(s.sl, s.sl === s.sl0 ? 'stop' : 'ladder stop');
+    if (s.d === 1 ? x.h >= s.tp : x.l <= s.tp) return done(s.tp, 'target');
+    s.best = s.d === 1 ? Math.max(s.best, x.h) : Math.min(s.best, x.l);
+    const gain = (s.best - s.e) * s.d / s.risk;
+    for (const [trig, lock] of s.ladder) if (gain >= trig) { const n = s.e + s.d * lock * s.risk; s.sl = s.d === 1 ? Math.max(s.sl, n) : Math.min(s.sl, n); }
+    if (s.maxBars && s.n >= s.maxBars) return done(x.c, 'time');
+    return null;
+  }
+  const QUICK_EXIT = { slMult: 3, tpR: 4, ladder: [[1.5, 0.5], [2.5, 1.5], [3.5, 2.5]], maxBars: 96 };   // tested Dec 2026
+
   // ───── Main analysis ─────
   function analyze(o) {
     const { c15: C, c60, c240, eur15, market, now } = o;
@@ -237,7 +256,7 @@
         tpLong: stUp && x.c > hh && confUp >= 60 && !ss.wkd && !news, tpShort: stDn && x.c < ll && confDn >= 60 && !ss.wkd && !news });
     }
 
-    return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim(),
+    return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim(), quickHist: o.lite ? [] : quickHistory(),
       news: { now: newsAt(now), next: nextNews(now), calEnd: newsCalEnd } };
 
     // ───── Quick scanner: verdict on the last closed candle ─────
@@ -271,6 +290,21 @@
       };
     }
 
+    // ───── Quick history: the first candle of every BUY/SELL run, followed with the tested exits ─────
+    function quickHistory() {
+      const out = [], fee = isGold ? 0.02 : 0.04, dirAt = (i) => (F[i] ? (F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0) : 0);
+      for (let i = Math.max(60, fStart); i <= k; i++) {
+        const d = dirAt(i);
+        if (!d || dirAt(i - 1) === d) continue;
+        let run = 1; while (i + run <= k && dirAt(i + run) === d) run++;
+        const st = newTrade({ d, e: C[i].c, risk: QUICK_EXIT.slMult * F[i].atr14, tpR: QUICK_EXIT.tpR, ladder: QUICK_EXIT.ladder, maxBars: QUICK_EXIT.maxBars, fee });
+        let res = null;
+        for (let j = i + 1; j <= k && !res; j++) res = stepTrade(st, C[j]);
+        out.push({ t: C[i].t + 900, i, dir: d, e: C[i].c, sl: st.sl0, tp: st.tp, conf: F[i].qConf, run, res });
+      }
+      return out;
+    }
+
     // ───── Trend Pulse 15: replay the indicator's one-trade-at-a-time logic ─────
     function tp15Sim() {
       const slMult = 3, rr = 2, latePct = 50, maxBars = 4;   // tested: target 2R (was 1R)
@@ -278,7 +312,7 @@
       let tDir = 0, tE = N, tSL = N, tTP = N, tBar = -1, tTime = 0, tConf = N, zoneOn = false, missReason = '';
       let since = C[Math.max(60, fStart)].t, sinceApprox = false, sinceAtLeast = true;   // when the current state began
       let wins = 0, losses = 0, hiW = 0, hiL = 0, loW = 0, loL = 0, sigs = 0, netPct = 0, last = null;
-      const marks = [];
+      const marks = [], hist = [];
       const start = Math.max(60, fStart);
       for (let i = start; i <= f; i++) {
         const x = C[i], v = F[i], closed = i <= k;
@@ -293,6 +327,7 @@
             netPct += pct;
             last = { win: tpHit, pct, t: x.t };
             marks.push({ i, type: tpHit ? 'tp' : 'sl', dir: tDir, pct });
+            if (hist.length) hist[hist.length - 1].res = { px: tpHit ? tTP : tSL, why: tpHit ? 'target' : 'stop', t: x.t + 900, R: pct / (Math.abs(tE - tSL) / tE * 100), pct };
             tDir = 0;
             since = x.t; sinceApprox = true; sinceAtLeast = false;          // hit somewhere inside this candle
           }
@@ -319,6 +354,7 @@
           tBar = i; tTime = x.t; tConf = buySig ? v.confUp : v.confDn; missReason = ''; zoneOn = true; sigs++;
           since = x.t + 900; sinceApprox = false; sinceAtLeast = false;      // signal confirmed when its candle closed
           marks.push({ i, type: 'sig', dir: tDir, conf: tConf });
+          hist.push({ t: x.t + 900, i, dir: tDir, e: tE, sl: tSL, tp: tTP, conf: tConf, res: null });
         }
       }
       const vf = F[f];
@@ -330,7 +366,7 @@
         late: tE + (tTP - tE) * latePct / 100, missReason, windowEnd: tTime + (maxBars + 1) * 900,
         tpPct: Math.abs(tTP - tE) / tE * 100, slPct: Math.abs(tE - tSL) / tE * 100,
         trendUp: vf.stUp, trendDn: vf.stDn, trigHigh: vf.hh, trigLow: vf.ll, lean,
-        wins, losses, hiW, hiL, loW, loL, sigs, netPct, last, marks, days: daysCovered, fee, h4: vf.vH4,
+        wins, losses, hiW, hiL, loW, loL, sigs, netPct, last, marks, hist, days: daysCovered, fee, h4: vf.vH4,
         wcTrade: winChance('tp15', market, tConf), wcLean: winChance('tp15', market, lean),
         since, sinceApprox, sinceAtLeast,
       };
@@ -398,7 +434,7 @@
     function close(tr, px, why, t) {
       const R = (px - tr.e) * tr.d / tr.risk - (2 * fee / 100 * tr.e) / tr.risk;
       trades.push({ ...tr, exit: px, why, R, tEnd: t, open: false });
-      events.push({ type: 'exit', t, d: tr.d, why, R, px });
+      events.push({ type: 'exit', t, d: tr.d, why, R, px, T: tr.T });
       cur = null;
     }
     // Where things stand right now
@@ -422,6 +458,6 @@
     };
   }
 
-  const api = { analyze, analyzeV3, winChance, newsAt, nextNews, newsCalEnd, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
+  const api = { analyze, analyzeV3, winChance, newTrade, stepTrade, QUICK_EXIT, newsAt, nextNews, newsCalEnd, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TPEngine = api;
 })(typeof self !== 'undefined' ? self : this);

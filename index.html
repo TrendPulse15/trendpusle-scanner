@@ -52,19 +52,46 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
 .dot.on{background:var(--bull);box-shadow:0 0 10px var(--bull);animation:blink 1.6s infinite}
 @keyframes blink{50%{opacity:.35}}
-.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
-.tabs button{padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;font-size:14px;color:var(--mute);min-height:46px}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:14px 0}
+.tabs button{padding:12px 2px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;font-size:13px;color:var(--mute);min-height:46px;white-space:nowrap}
 .tabs button.on{color:var(--ink);border-color:rgba(34,211,238,.55);box-shadow:0 0 0 1px rgba(34,211,238,.25),0 0 22px rgba(34,211,238,.12)}
 .news{margin-top:10px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:13px;line-height:1.45;color:var(--mute)}
 .news:empty{display:none}.news b{color:var(--ink)}.news .nl{display:block;font-size:12px;margin-top:2px}
 .news.soon{border-color:rgba(255,201,74,.45);background:rgba(255,201,74,.07)}.news.soon b{color:var(--gold)}
 .news.on{border-color:rgba(255,77,109,.6);background:rgba(255,77,109,.10);color:var(--ink)}.news.on b{color:var(--bear)}
 .wrow{display:flex;align-items:center;gap:10px}.wrow .rbtn{flex:none;padding:0 16px}.wmsg{font-size:12px;line-height:1.4}
+.helpbtn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--cyan);font:800 18px var(--ui);flex:none}
+.hlist{display:grid;gap:6px;margin-top:10px}
+.hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);font-size:14px}
+.hrow .hr{text-align:right;flex:none;white-space:nowrap}.ht{font-size:12px;color:var(--mute);margin-top:2px}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font:700 10px var(--ui);letter-spacing:.05em;color:var(--mute);vertical-align:2px}
+.hsum{font-weight:600;font-size:12px}.hseg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr}.hseg button{padding:8px 4px}
+.more{width:100%;margin-top:10px}
+.chain{margin-top:12px;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600;line-height:1.45}
+.chain.ok{background:rgba(0,230,138,.08);border:1px solid rgba(0,230,138,.4);color:var(--bull)}.chain.bad{background:rgba(255,77,109,.10);border:1px solid rgba(255,77,109,.55);color:var(--bear)}
+.sheet{position:fixed;inset:0;z-index:50;background:rgba(3,5,10,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center}
+.sheet[hidden]{display:none}
+.sheet-in{width:100%;max-width:560px;max-height:92vh;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:6px 18px calc(24px + env(safe-area-inset-bottom));font-size:14px;line-height:1.55;animation:tpRise .35s cubic-bezier(.2,.8,.2,1)}
+.sheet-head{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0 8px;background:var(--panel)}
+.sheet-head h2{margin:0;font-size:19px}.sheet-head button{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:15px}
+.sheet h4{margin:18px 0 4px;font-size:15px;color:var(--cyan)}.sheet p{margin:6px 0}.sheet ul{margin:6px 0;padding-left:18px}.sheet li{margin:4px 0}
+footer a{color:var(--cyan)}
+@keyframes tpRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes tpPop{0%{opacity:0;transform:scale(.55)}70%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
+@keyframes tpRing{from{stroke-dasharray:0 400}}
+@keyframes tpGlow{0%{box-shadow:0 0 0 0 rgba(34,211,238,.55)}100%{box-shadow:0 0 0 14px rgba(34,211,238,0)}}
+.reveal>*{animation:tpRise .5s cubic-bezier(.2,.8,.2,1) both}
+.reveal>*:nth-child(2){animation-delay:.08s}.reveal>*:nth-child(3){animation-delay:.16s}.reveal>*:nth-child(4){animation-delay:.24s}.reveal>*:nth-child(n+5){animation-delay:.3s}
+.reveal .vword,.reveal .sword{display:inline-block;animation:tpPop .65s cubic-bezier(.2,.9,.3,1.3) .15s both}
+.reveal .ring svg circle+circle{animation:tpRing 1s cubic-bezier(.2,.8,.2,1) .1s both}
+.reveal .verdict,.reveal .status{animation:tpRise .5s cubic-bezier(.2,.8,.2,1) both,tpGlow 1.2s ease-out .35s}
+@media (prefers-reduced-motion:reduce){.reveal *,.reveal>*,.sheet-in{animation:none!important}}
 .install{display:none;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px dashed rgba(34,211,238,.45);font-size:13px;color:var(--mute)}
 .install.show{display:block}
 </style>
 <header class="top">
   <div class="brand"><img src="icon-192.png" alt=""><div>TRENDPULSE<small>scanner · 15m</small></div></div>
+  <button class="helpbtn" id="helpBtn" aria-label="How to read this">?</button>
 </header>
 <div class="mkts" id="mkt"><button data-m="gold" class="on">GOLD</button><button data-m="btc">BTC</button><button data-m="spx">S&amp;P 500</button></div>
 <section class="price">
@@ -73,7 +100,7 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 </section>
 <div class="news" id="news"></div>
 <div class="install" id="install">Install on your iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>.</div>
-<nav class="tabs" id="tabs"><button data-t="quick" class="on">⚡ Quick</button><button data-t="tp15">◎ TP 15</button><button data-t="v3">◆ TP 4H</button></nav>
+<nav class="tabs" id="tabs"><button data-t="quick" class="on">⚡ Quick</button><button data-t="tp15">◎ TP 15</button><button data-t="v3">◆ TP 4H</button><button data-t="hist">☰ History</button></nav>
 
 <style>
 .scanbox{display:grid;place-items:center;padding:8px 0 18px}
@@ -172,6 +199,11 @@ h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
   <div class="stale" id="vStale">A new candle has closed · tap Scan now to update</div>
   <div id="vOut"><p class="idle">Tap <b>Scan now</b> for Trend Pulse 4H (v3.1): the 4-hour trend signals with the stop-ladder that tested best on 5 years of Kraken data.</p></div>
 </section>
+<section id="hist" hidden>
+  <button class="rescan" id="scanBtn4">⟳ Refresh</button>
+  <div id="recOut"></div>
+  <div id="hOut"></div>
+</section>
 </main>
 
 <style>
@@ -222,12 +254,63 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
     <div><div class="mu" style="font-size:13px;margin-bottom:6px">Quick scan mode (confidence needed for BUY/SELL)</div>
       <div class="seg" id="mode"><button data-v="Quick" class="on">Quick 40%</button><button data-v="Balanced">Balanced 55%</button><button data-v="Strict">Strict 75% · best</button></div></div>
     <label>Auto-scan every time a 15m candle closes (while the app is open)<input type="checkbox" class="sw" id="auto"></label>
+    <label>Sound when a new BUY or SELL appears (iPhone: silent mode off)<input type="checkbox" class="sw" id="sound"></label>
     <div class="fields" style="grid-template-columns:1fr"><label>Watcher link · makes signals use Kraken’s real futures prices (real gold instead of PAXG). Paste your Cloudflare Worker’s address.
       <input id="watch" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://name.your-account.workers.dev"></label></div>
     <div class="wrow"><button class="rbtn" id="watchSave">Save &amp; test</button><span id="watchMsg" class="wmsg mu">Not set · using Kraken spot prices (PAXG for gold)</span></div>
   </div>
 </details>
-<footer>Live data from Kraken. <span id="src"></span><br>For learning and paper trading only. Not financial advice.</footer>
+<footer>Live data from Kraken. <span id="src"></span><br><a href="#" id="helpLink">How to read this</a> · For learning and paper trading only. Not financial advice.</footer>
+<div class="sheet" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+<div class="sheet-in">
+<div class="sheet-head"><h2 id="helpTitle">How to read TrendPulse</h2><button id="helpClose" aria-label="Close">✕</button></div>
+
+<h4>The top of the screen</h4>
+<p><b>GOLD · BTC · S&amp;P 500</b> picks the market. The big number is Kraken's live price; a green dot means it's updating right now. "· futures" means signals are worked out on Kraken's real futures contract (your watcher link is set).</p>
+<p>The <b>news bar</b> shows the next US data release (inflation, jobs report, Fed decision) in your time. It turns <b class="au">yellow</b> when one is near and <b class="dn">red</b> during the pause: no new 15m signals from 1 hour before to 1 hour after, because prices can jump through stops.</p>
+
+<h4>What R means</h4>
+<p>R is what you risk on one trade, the distance from entry to stop. <b>+2R</b> means you made twice what you risked; <b>−1R</b> means the stop was hit. Every result in the app is after Kraken Prop fees.</p>
+
+<h4>⚡ Quick</h4>
+<p>Tap <b>SCAN</b>. You get <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> for the 15m candle that just closed.</p>
+<ul>
+<li><b>The ring</b> is the win chance: how often past signals with the same score actually won on Kraken history, after fees. On WAIT it shows the score instead.</li>
+<li><b>Score and grade</b> (A–D) measure how strongly the checks agree. Strict mode needs 75.</li>
+<li><b>⏱</b> shows how long the reading has held.</li>
+<li><b>Best entry</b>: NOW, WAIT for a small dip or bounce, or MISSED if price already ran. <b>Valid for</b> counts down to the next candle.</li>
+<li><b>Target and stop</b> are shown as % moves and prices. The <b>stop ladder</b> tells you where to move your stop as price goes your way; close the trade after 24 hours if nothing is hit.</li>
+<li><b>Why?</b> lists every check (trend, EMA, RSI, MACD, VWAP, candle, dollar, strength, volume, session, US news).</li>
+</ul>
+
+<h4>◎ TP 15</h4>
+<p>Replays the Trend Pulse 15 breakout rules: one trade at a time, stop 3 ATR, target 2R.</p>
+<ul>
+<li><b>WAITING</b>: no trade. It shows the price a 15m candle must close beyond.</li>
+<li><b>BUY NOW / SELL NOW</b>: a fresh signal. Enter within the time shown and not past the "too late" price.</li>
+<li><b>MISSED</b>: the trade is running but it's too late to join.</li>
+</ul>
+
+<h4>◆ TP 4H</h4>
+<p>The 4-hour trend version (v3.1), for gold and BTC. It needs the 4H trend, the daily trend and a strong move (ADX) to agree. Target 5R, a 3-step stop ladder, and it exits if the 4H trend flips. The alert box tells you when to move your stop.</p>
+
+<h4>☰ History</h4>
+<p><b>Live track record</b>: your watcher saves every signal the moment it fires and follows it to its result. Each saved entry has a fingerprint linked to the one before, so 🔒 means nothing was changed or removed afterwards. To turn it on: add your watcher link in Settings, then in Cloudflare create a D1 database and bind it to your Worker as <b>DB</b>.</p>
+<p><b>Signal history</b>: every signal the rules gave on the recent candles, with ✓ or ✕ and the result. It's worked out afterwards, so it's a replay, not proof.</p>
+
+<h4>Colours and labels</h4>
+<p><b class="up">Green</b> = up / win, <b class="dn">red</b> = down / loss, <b class="au">yellow</b> = careful. A green box under a signal means that setting made money on months of data it was never tuned on; a yellow "practice only" box means it didn't beat the fees.</p>
+
+<h4>Risk &amp; position size</h4>
+<p>Enter how many dollars you risk per trade, your daily loss limit (Kraken Prop: 3% of the starting balance) and today's losses. Every BUY/SELL then shows how much to buy or sell so a stop-out costs exactly your risk, fees included, and warns you before you break the daily limit.</p>
+
+<h4>Settings</h4>
+<p><b>Mode</b> sets the score Quick needs (Strict tested best). <b>Auto-scan</b> rescans when each candle closes while the app is open. <b>Sound</b> plays a chime for a new BUY or SELL (iPhone: silent mode off). <b>Watcher link</b> connects your Cloudflare watcher for real futures prices and the live record.</p>
+
+<p class="mu" style="margin-top:18px">For learning and paper trading only. Past results don't promise future ones. Not financial advice.</p>
+</div>
+</div>
+
 </div>
 <script src="engine.js"></script>
 <script src="app.js"></script>

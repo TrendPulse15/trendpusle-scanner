@@ -27,7 +27,7 @@
   };
   const S = {
     market: store.get('market', 'gold'), tab: store.get('tab', 'quick'), mode: store.get('mode2', 'Strict'), auto: store.get('auto', false),
-    watch: store.get('watch', ''), feed: '', raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
+    watch: store.get('watch', ''), feed: '', sound: store.get('sound', true), hFilter: store.get('hFilter', 'all'), rec: null, raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
   };
   if (!MK[S.market]) S.market = 'gold';
   // Risk settings: risk per trade, daily loss limit (Kraken Prop: 3% of starting balance), account size, loss so far today
@@ -126,6 +126,8 @@
       S.raw = { c15, c60, c240, eur15, market: mk }; S.c1d = c1d;
       S.scaleFixed = false;
       compute();
+      reveal(); newSignals();
+      if (S.tab === 'hist') loadRec(false);
     } catch (e) {
       S.err = (e && e.message) || 'network error';
       render();
@@ -582,6 +584,174 @@
     drawChart('tChart', L, t.marks);
   }
 
+  // ───── History tab: live track record (from the watcher) + replayed signal history ─────
+  const BRAIN = { quick: 'QUICK', tp15: 'TP15', v3: 'TP 4H' };
+  const WHY = { target: 'target hit', stop: 'stopped out', 'ladder stop': 'ladder stop · profit locked', 'stop (locked profit)': 'ladder stop · profit locked', time: '24 h limit', flip: '4H trend flipped' };
+  const when = (t) => `${dayName(t)} · ${hhmm(t)}`;
+  const rTxt = (R) => (R >= 0 ? '+' : '−') + Math.abs(R).toFixed(2) + 'R';
+  function hrow(o) {                 // o: {brain, dir, t, e, res: {R, why, t} | null, nowR}
+    const side = o.dir === 1 ? '<b class="up">▲ BUY</b>' : '<b class="dn">▼ SELL</b>';
+    const right = o.res
+      ? `<b class="${o.res.R > 0 ? 'up' : 'dn'}">${o.res.R > 0 ? '✓' : '✕'} ${rTxt(o.res.R)}</b><div class="ht">${WHY[o.res.why] || o.res.why}${o.res.t ? ' · ' + hhmm(o.res.t) : ''}</div>`
+      : `<b class="cy">⏳ open</b><div class="ht">${fin(o.nowR) ? 'now ' + rTxt(o.nowR) : 'still running'}</div>`;
+    return `<div class="hrow"><div>${side} <span class="tag">${BRAIN[o.brain]}</span><div class="ht">${when(o.t)} · at ${o.price}</div></div><div class="hr">${right}</div></div>`;
+  }
+  function hsum(list) {
+    const done = list.filter((x) => x.res), w = done.filter((x) => x.res.R > 0).length, tot = done.reduce((s, x) => s + x.res.R, 0);
+    return { n: list.length, done: done.length, w, l: done.length - w, open: list.length - done.length, tot };
+  }
+  const sumLine = (s) => s.n ? `${s.n} signal${s.n === 1 ? '' : 's'} · <b class="up">${s.w} ✓</b> <b class="dn">${s.l} ✕</b>${s.open ? ` · ${s.open} open` : ''} · <b class="${s.tot >= 0 ? 'up' : 'dn'}">${rTxt(s.tot)}</b> after fees` : 'no signals yet';
+
+  // Live record
+  const REC_FIELDS = ['at', 'kind', 'sig', 'market', 'brain', 't', 'dir', 'entry', 'sl', 'tp', 'score', 'src', 'px', 'r', 'why'];
+  async function verifyChain(rows) {
+    if (!(window.crypto && crypto.subtle && window.TextEncoder)) return null;
+    let prev = null, good = 0, firstBad = null;
+    for (const e of rows) {
+      const line = REC_FIELDS.map((k) => (e[k] === null || e[k] === undefined ? '' : String(e[k]))).join('|');
+      const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e.prev + '|' + line));
+      const h = [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+      if (h === e.h && (prev === null || e.prev === prev)) good++; else if (firstBad === null) firstBad = e.id;
+      prev = e.h;
+    }
+    return { good, total: rows.length, firstBad, fromStart: !!rows.length && rows[0].prev === 'start' };
+  }
+  async function loadRec(force) {
+    if (!S.watch) { S.rec = null; return; }
+    if (!force && S.rec && S.rec.base === S.watch && Date.now() - S.rec.at < 60000) return;
+    S.rec = { base: S.watch, at: Date.now(), loading: true };
+    if (S.tab === 'hist') renderHist();
+    try {
+      const opt = { cache: 'no-store' };
+      if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(9000);
+      const j = await (await fetch(S.watch + '/record', opt)).json();
+      S.rec = { base: S.watch, at: Date.now(), ok: !!j.ok, need: j.need, err: j.error, rows: j.rows || [] };
+      if (j.ok) S.rec.chain = await verifyChain(S.rec.rows);
+    } catch (e) { S.rec = { base: S.watch, at: Date.now(), err: 'unreachable' }; }
+    if (S.tab === 'hist') renderHist();
+  }
+  function recCard() {
+    const head = '<h3>LIVE TRACK RECORD · SAVED AS IT HAPPENED</h3>';
+    const how = (extra) => `<div class="card">${head}<div class="mu" style="font-size:13px;line-height:1.55">${extra}</div></div>`;
+    if (!S.watch) return how('Your watcher can save every signal the moment it fires and follow it to its result, so the record can’t be changed afterwards. Add your watcher link in <b>Settings</b>, then turn on its database (see <b>?</b> → History).');
+    const R = S.rec;
+    if (!R || R.loading) return how('Loading the record from your watcher…');
+    if (R.need === 'db') return how('Your watcher is connected but has no database yet. In Cloudflare: <b>Storage &amp; Databases → D1 → Create</b> (name it <b>trendpulse</b>). Then open your Worker → <b>Settings → Bindings → Add → D1 database</b>, variable name <b>DB</b>, pick <b>trendpulse</b>, and deploy. Recording starts with the next candle.');
+    if (!R.ok) return how(`Couldn’t read the record (${R.err === 'unreachable' ? 'watcher not reachable' : R.err || 'error'}). Paste the newest watcher code into Cloudflare and tap Refresh.`);
+    const mine = R.rows.filter((e) => e.market === S.market);
+    const res = new Map(R.rows.filter((e) => e.kind === 'result').map((e) => [e.sig, e]));
+    const px = pxE(), m = MK[S.market];
+    const list = mine.filter((e) => e.kind === 'signal').map((e) => {
+      const x = res.get(e.id), risk = Math.abs(e.entry - e.sl);
+      return { brain: e.brain, dir: e.dir, t: e.t, e: e.entry, price: (+e.entry).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp }),
+        res: x ? { R: x.r, why: x.why, t: x.t } : null, nowR: !x && fin(px) && risk > 0 && e.src === (S.feed === 'fut' ? 'futures' : 'spot') ? (disp(px) - e.entry) * e.dir / risk : NaN };
+    }).reverse();
+    const first = R.rows.find((e) => e.kind === 'signal');
+    const ch = R.chain;
+    const chainTxt = !ch ? '' : ch.firstBad === null
+      ? `<div class="chain ok">🔒 All ${ch.good} saved entries check out: each one’s fingerprint matches${ch.fromStart ? ', back to the first' : ''}. Nothing was changed or removed afterwards.</div>`
+      : `<div class="chain bad">⚠️ Entry ${ch.firstBad} doesn’t match its fingerprint: something in the record was changed or removed after it was saved.</div>`;
+    const by = ['quick', 'tp15', 'v3'].filter((b) => m.v3 || b !== 'v3').map((b) => `<div class="row"><span class="k">${b === 'quick' ? 'Quick (Strict 75)' : BRAIN[b]}</span><span class="v hsum">${sumLine(hsum(list.filter((x) => x.brain === b)))}</span></div>`).join('');
+    return `<div class="card">${head}<div class="mu" style="font-size:12px;margin-bottom:10px">Saved by your watcher the moment each signal fired${first ? `, since ${when(first.at)}` : ''}. Results follow the tested exits, after Kraken fees.</div>` +
+      `<div class="rows">${by}</div>${list.length ? `<div class="hlist">${list.slice(0, S.recAll ? 500 : 15).map(hrow).join('')}</div>` +
+      (list.length > 15 && !S.recAll ? `<button class="rbtn more" id="recMore">Show all ${list.length}</button>` : '') : `<p class="mu" style="font-size:13px;margin:10px 0 0">No ${m.word} signals saved yet. They appear here as they happen.</p>`}${chainTxt}</div>`;
+  }
+
+  // Replayed history (#10): the same rules worked out on the candles from the last scan
+  function replayList() {
+    const r = S.res, out = [], px = pxE();
+    if (!r) return out;
+    const nowR = (h) => (fin(px) ? (px - h.e) * h.dir / Math.abs(h.e - h.sl) : NaN);
+    for (const h of r.quickHist) out.push({ brain: 'quick', dir: h.dir, t: h.t, e: h.e, price: fmt(disp(h.e)), res: h.res, nowR: h.res ? NaN : nowR(h) });
+    for (const h of r.tp15.hist) out.push({ brain: 'tp15', dir: h.dir, t: h.t, e: h.e, price: fmt(disp(h.e)), res: h.res, nowR: h.res ? NaN : nowR(h) });
+    if (S.v3) {
+      for (const tr of S.v3.trades) out.push({ brain: 'v3', dir: tr.d, t: tr.T, e: tr.e, price: fmt(disp(tr.e)), res: { R: tr.R, why: tr.why, t: tr.tEnd } });
+      const c = S.v3.trade;
+      if (c && fin(c.e)) out.push({ brain: 'v3', dir: c.d, t: c.T, e: c.e, price: fmt(disp(c.e)), res: null, nowR: fin(px) ? (px - c.e) * c.d / c.risk : NaN });
+    }
+    return out.sort((a, b) => b.t - a.t);
+  }
+  function replayCard() {
+    const head = '<h3>SIGNAL HISTORY · REPLAYED ON KRAKEN DATA</h3>';
+    if (!S.res) return `<div class="card">${head}<p class="mu" style="font-size:13px;margin:0">Tap <b>Refresh</b> to replay the recent signals.</p></div>`;
+    const all = replayList(), f = S.hFilter || 'all', list = f === 'all' ? all : all.filter((x) => x.brain === f);
+    const span = S.res.C.length > 60 ? Math.round((S.res.C[S.res.k].t - S.res.C[60].t) / 86400) : 0;
+    const chips = [['all', 'All'], ['quick', 'Quick'], ['tp15', 'TP15'], ...(MK[S.market].v3 ? [['v3', 'TP 4H']] : [])]
+      .map(([k, l]) => `<button data-h="${k}" class="${k === f ? 'on' : ''}">${l}</button>`).join('');
+    return `<div class="card">${head}<div class="seg hseg" id="hFilter">${chips}</div>` +
+      `<div class="mu" style="font-size:12px;margin:10px 0">Every signal the rules gave on the last ${span} days of ${MK[S.market].word} candles (TP 4H: its last months), followed with the tested exits after fees. Quick uses your ${S.mode} mode and counts the first candle of each BUY/SELL run. Worked out afterwards, so it’s a replay, not a live record.</div>` +
+      `<div class="rsum">${sumLine(hsum(list))}</div>` +
+      (list.length ? `<div class="hlist">${list.slice(0, S.histAll ? 1000 : 25).map(hrow).join('')}</div>` + (list.length > 25 && !S.histAll ? `<button class="rbtn more" id="histMore">Show all ${list.length}</button>` : '') : '') + '</div>';
+  }
+  function renderHist() {
+    $('#recOut').innerHTML = recCard();
+    $('#hOut').innerHTML = replayCard();
+    const rm = $('#recMore'); if (rm) rm.addEventListener('click', () => { S.recAll = true; renderHist(); });
+    const hm = $('#histMore'); if (hm) hm.addEventListener('click', () => { S.histAll = true; renderHist(); });
+    const hf = $('#hFilter'); if (hf) hf.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.hFilter = b.dataset.h; store.set('hFilter', S.hFilter); S.histAll = false; renderHist(); });
+  }
+
+  // ───── Sound when a new BUY or SELL appears ─────
+  let actx = null;
+  function unlockAudio() {
+    try {
+      if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+      if (actx && actx.state === 'suspended') actx.resume();
+    } catch (e) { /* no audio */ }
+  }
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+  function chime(dir) {
+    if (navigator.vibrate) try { navigator.vibrate([90, 60, 90]); } catch (e) { /* not allowed */ }
+    if (!actx) return;
+    const t0 = actx.currentTime + 0.02, notes = dir === -1 ? [880, 698.5, 523.3] : [523.3, 698.5, 880];
+    notes.forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain(), at = t0 + i * 0.13;
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.28, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.45);
+      o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + 0.5);
+    });
+  }
+  S.heard = store.get('heard', []);
+  function newSignals() {                  // one chime per new signal (a Quick run, a TP15 entry, a TP 4H entry)
+    const r = S.res, mk = S.market, now = Date.now() / 1000, keys = [];
+    if (!r) return;
+    if (r.quick.d && now - (r.C[r.k].t + 900) < 900) keys.push([`${mk}:q:${r.quick.streakSince}:${r.quick.d}`, r.quick.d]);
+    const h = r.tp15.hist[r.tp15.hist.length - 1];
+    if (r.tp15.state === 'enter' && h) keys.push([`${mk}:t:${h.t}`, h.dir]);
+    if (S.v3 && S.v3.state === 'enter' && S.v3.trade) keys.push([`${mk}:v:${S.v3.trade.T}`, S.v3.trade.d]);
+    const fresh = keys.filter(([k]) => !S.heard.includes(k));
+    if (!fresh.length) return;
+    S.heard = S.heard.concat(fresh.map(([k]) => k)).slice(-60); store.set('heard', S.heard);
+    if (S.sound) chime(fresh[0][1]);
+  }
+
+  // ───── Reveal animation after a scan ─────
+  function reveal() {
+    const id = S.tab === 'quick' ? '#qOut' : S.tab === 'tp15' ? '#tOut' : S.tab === 'v3' ? '#vOut' : '#hOut';
+    const el = $(id); if (!el) return;
+    el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal');
+    clearTimeout(el._rv); el._rv = setTimeout(() => el.classList.remove('reveal'), 1600);
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.querySelectorAll('.ring b span').forEach((sp) => {                // count the ring's number up
+      const m = sp.firstChild && sp.firstChild.nodeType === 3 ? sp.firstChild.nodeValue.match(/^(\d+)%$/) : null;
+      if (!m) return;
+      const to = +m[1], t0 = performance.now();
+      const step = (t) => { const k = Math.min(1, (t - t0) / 900), e = 1 - Math.pow(1 - k, 3); sp.firstChild.nodeValue = Math.round(to * e) + '%'; if (k < 1) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    });
+  }
+
+  // ───── Help sheet ─────
+  function helpOpen(on) {
+    $('#help').hidden = !on; document.body.style.overflow = on ? 'hidden' : '';
+    if (on) { $('#help .sheet-in').scrollTop = 0; $('#helpClose').focus(); }
+  }
+  $('#helpBtn').addEventListener('click', () => helpOpen(true));
+  $('#helpLink').addEventListener('click', (e) => { e.preventDefault(); helpOpen(true); });
+  $('#helpClose').addEventListener('click', () => helpOpen(false));
+  $('#help').addEventListener('click', (e) => { if (e.target.id === 'help') helpOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#help').hidden) helpOpen(false); });
+
   // ───── Render + controls ─────
   function render() {
     $('#pxName').textContent = MK[S.market].name + (S.feed === 'fut' ? ' · futures' : '');
@@ -589,9 +759,10 @@
     document.querySelectorAll('#mkt button').forEach((b) => b.classList.toggle('on', b.dataset.m === S.market));
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === S.tab));
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.mode));
-    $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15'; $('#v3').hidden = S.tab !== 'v3';
-    $('#auto').checked = !!S.auto;
-    if (S.tab === 'quick') renderQuick(); else if (S.tab === 'tp15') renderTP(); else renderV3();
+    $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15'; $('#v3').hidden = S.tab !== 'v3'; $('#hist').hidden = S.tab !== 'hist';
+    $('#auto').checked = !!S.auto; $('#sound').checked = !!S.sound;
+    if (S.tab === 'quick') renderQuick(); else if (S.tab === 'tp15') renderTP(); else if (S.tab === 'v3') renderV3();
+    else { if (S.watch && (!S.rec || S.rec.base !== S.watch)) loadRec(false); renderHist(); }
     tick();
   }
   function busy(on) {
@@ -599,6 +770,7 @@
     $('#scanSub').textContent = on ? 'reading Kraken…' : S.res ? 'tap to scan again' : 'tap for a reading';
     $('#scanBtn2').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
     $('#scanBtn3').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
+    $('#scanBtn4').textContent = on ? '⟳ Refreshing…' : '⟳ Refresh';
   }
   function idle() {
     $('#qOut').innerHTML = `<p class="idle">Tap <b>SCAN</b> for a <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> reading on ${MK[S.market].word} with a confidence score.</p>`;
@@ -609,6 +781,7 @@
   $('#scanBtn').addEventListener('click', scan);
   $('#scanBtn2').addEventListener('click', scan);
   $('#scanBtn3').addEventListener('click', scan);
+  $('#scanBtn4').addEventListener('click', () => { loadRec(true); scan(); });
   $('#mkt').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.dataset.m === S.market) return;
     S.market = b.dataset.m; store.set('market', S.market);
@@ -618,6 +791,7 @@
   $('#tabs').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     S.tab = b.dataset.t; store.set('tab', S.tab); render();
+    if (S.tab === 'hist') loadRec(false);
   });
   $('#mode').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -625,6 +799,7 @@
     if (S.raw) compute(); else render();
   });
   $('#auto').addEventListener('change', (e) => { S.auto = e.target.checked; store.set('auto', S.auto); });
+  $('#sound').addEventListener('change', (e) => { S.sound = e.target.checked; store.set('sound', S.sound); if (S.sound) { unlockAudio(); setTimeout(() => chime(1), 60); } });
 
   // ───── Watcher link: real Kraken futures prices ─────
   function srcText() {

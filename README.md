@@ -6,6 +6,8 @@ A phone-first web app that scans Kraken gold, bitcoin and the S&P 500 on the 15-
 - **Trend Pulse 4H (v3.1)**: the 4-hour trend signals from Trend Pulse v3 with a tested stop ladder (target 5R; at +1.5R stop to +0.5R, at +2.5R to +1.5R, at +3.5R to +2.5R). Gold and BTC only. Tested on 5.4 years of Kraken BTC (profit factor 1.60) and 3.3 years of Kraken gold (1.82).
 - **Trend Pulse 15**: replays the Trend Pulse 15 breakout rules on the latest candles. It shows whether there's a trade to enter now, the trigger price to watch, and the last 7 days of results.
 
+- **History**: the live track record from your watcher (below), plus every signal the rules gave on the recent candles with ✓/✕ and its result in R after fees (Quick: first candle of each BUY/SELL run; TP15; TP 4H), filterable by brain.
+- **Extras**: the verdict animates in after each scan, a chime (and a buzz on Android) plays once for each new BUY/SELL while the app is open (Settings → Sound), and the **?** button opens a "How to read this" guide to every part of the app.
 - **US news pause**: a banner shows the next US inflation (CPI), jobs report or Fed rate decision in your local time. New 15m signals (Quick and TP15) pause from 1 h before to 1 h after each release; TP 4H keeps running.
 
 All maths runs on the phone using Kraken's public market data. No account, API key or server is needed.
@@ -35,6 +37,10 @@ For learning and paper trading only. Not financial advice.
 ## Telegram alerts (optional)
 
 `alerts/telegram-worker.js` is a Cloudflare Worker that checks Kraken a minute after every 15m candle closes and messages you on Telegram when Trend Pulse 15 fires, Quick scan gives a grade-A BUY/SELL, or Trend Pulse 4H signals, reaches a stop-ladder step or closes a trade (cron minutes 5 = gold, 6 = BTC). About 75 minutes before US news it sends a heads-up (set `NEWS_ALERTS` to `off` to stop it). Alerts use Kraken futures candles too (spot if futures can't be reached), and the worker serves those candles to the app at `/k/{spot|trade}/{contract}/{15m|1h|4h|1d}?from=…` (read-only, three contracts). It's built from `engine.js` + `alerts/worker-main.js` by `alerts/build.sh`. Rebuild it after changing the engine.
+
+### Live track record (optional)
+
+Bind a Cloudflare D1 database to the worker as `DB` (Storage & Databases → D1 → Create, then the Worker's Settings → Bindings → Add → D1 database). The worker then saves every new signal (Quick at Strict 75, first candle of each run; TP15, one trade at a time by its own open trade; TP 4H) the moment it sees it, and follows each one with the tested exits to its result after fees. Rows are only ever added; each carries a SHA-256 fingerprint of itself plus the row before, and the app checks the chain, so an edited or deleted row shows up. `/record` serves it to the app. Tested by replaying 8 days of real gold candles through the cron runs: 20 of 20 Quick and 6 of 6 TP15 signals matched the app's own replay with identical results, and three TP 4H trades in Nov 2026 matched the lab.
 
 ## Research (Dec 2026)
 
