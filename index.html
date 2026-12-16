@@ -59,7 +59,9 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .news:empty{display:none}.news b{color:var(--ink)}.news .nl{display:block;font-size:12px;margin-top:2px}
 .news.soon{border-color:rgba(255,201,74,.45);background:rgba(255,201,74,.07)}.news.soon b{color:var(--gold)}
 .news.on{border-color:rgba(255,77,109,.6);background:rgba(255,77,109,.10);color:var(--ink)}.news.on b{color:var(--bear)}
-.wrow{display:flex;align-items:center;gap:10px}.wrow .rbtn{flex:none;padding:0 16px}.wmsg{font-size:12px;line-height:1.4}
+.wrow{display:flex;align-items:center;gap:10px}
+.nbox{display:grid;gap:10px;margin-top:6px;padding:14px;border-radius:14px;border:1px solid rgba(34,211,238,.35);background:rgba(34,211,238,.05)}
+.ntitle{font-weight:800;font-size:15px}.nrow{display:flex;gap:8px;flex-wrap:wrap}.nrow .rbtn{flex:1;padding:0 12px}.wrow .rbtn{flex:none;padding:0 16px}.wmsg{font-size:12px;line-height:1.4}
 .helpbtn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--cyan);font:800 18px var(--ui);flex:none}
 .hlist{display:grid;gap:6px;margin-top:10px}
 .hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);font-size:14px}
@@ -268,6 +270,12 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
     <div class="fields" style="grid-template-columns:1fr"><label>Watcher link · makes signals use Kraken’s real futures prices (real gold instead of PAXG). Paste your Cloudflare Worker’s address.
       <input id="watch" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://name.your-account.workers.dev"></label></div>
     <div class="wrow"><button class="rbtn" id="watchSave">Save &amp; test</button><span id="watchMsg" class="wmsg mu">Not set · using Kraken spot prices (PAXG for gold)</span></div>
+    <div class="nbox"><div class="ntitle">🔔 Notifications on this phone</div>
+      <div class="mu" style="font-size:12px;line-height:1.45">New BUY/SELL signals, TP 4H "move your stop" steps and a heads-up before US news, even with the app closed. Uses your watcher link above. Pick the markets:</div>
+      <div class="seg hseg" id="nMk"><button data-m="gold">Gold</button><button data-m="btc">BTC</button><button data-m="spx">S&amp;P 500</button></div>
+      <div class="nrow"><button class="rbtn" id="nOn">Turn on</button><button class="rbtn" id="nTest" hidden>Send a test</button><button class="rbtn" id="nOff" hidden>Turn off</button></div>
+      <div class="wmsg mu" id="nMsg"></div>
+    </div>
   </div>
 </details>
 <footer>Live data from Kraken. <span id="src"></span><br><a href="#" id="helpLink">How to read this</a> · For learning and paper trading only. Not financial advice.</footer>
@@ -325,7 +333,8 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <p>Enter how many dollars you risk per trade, your daily loss limit (Kraken Prop: 3% of the starting balance) and today's losses. Every BUY/SELL then shows how much to buy or sell so a stop-out costs exactly your risk, fees included, and warns you before you break the daily limit.</p>
 
 <h4>Settings</h4>
-<p><b>Mode</b> sets the score Quick needs (Strict tested best). <b>Auto-scan</b> rescans when each candle closes while the app is open. <b>Sound</b> plays a chime for a new BUY or SELL (iPhone: silent mode off). <b>Watcher link</b> connects your Cloudflare watcher so signals use Kraken's real futures prices.</p>
+<p><b>Mode</b> sets the score Quick needs (Strict tested best). <b>Auto-scan</b> rescans when each candle closes while the app is open. <b>Sound</b> plays a chime for a new BUY or SELL (iPhone: silent mode off). <b>Watcher link</b> connects your Cloudflare watcher so signals use Kraken's real futures prices. <b>Notifications</b> (under it) send alerts to this phone even when the app is closed: pick your markets, tap Turn on and allow notifications. On iPhone this only works in the app opened from your Home Screen icon (iOS 16.4 or newer).</p>
+<p>Tapping a notification opens the app on that market and tab.</p>
 
 <p class="mu" style="margin-top:18px">For learning and paper trading only. Past results don't promise future ones. Not financial advice.</p>
 </div>

@@ -11,7 +11,7 @@ A phone-first web app that scans Kraken gold, bitcoin and the S&P 500 on the 15-
 - **Extras**: the verdict animates in after each scan, a chime (and a buzz on Android) plays once for each new BUY/SELL while the app is open (Settings → Sound), and the **?** button opens a "How to read this" guide to every part of the app.
 - **US news pause**: a banner shows the next US inflation (CPI), jobs report or Fed rate decision in your local time. New 15m signals (Quick and TP15) pause from 1 h before to 1 h after each release; TP 4H keeps running.
 
-All maths runs on the phone using Kraken's public market data. No account, API key or server is needed.
+All maths runs on the phone using Kraken's public market data. No account or API key is needed; the optional watcher (below) adds real futures prices and notifications.
 
 ## Install on iPhone
 
@@ -35,9 +35,14 @@ Open the site in **Safari** → **Share** → **Add to Home Screen**.
 
 For learning and paper trading only. Not financial advice.
 
-## Telegram alerts (optional)
+## Notifications: the watcher (Cloudflare Worker)
 
-`alerts/telegram-worker.js` is a Cloudflare Worker that checks Kraken a minute after every 15m candle closes and messages you on Telegram when Trend Pulse 15 fires, Quick scan gives a grade-A BUY/SELL, or Trend Pulse 4H signals, reaches a stop-ladder step or closes a trade (cron minutes 5 = gold, 6 = BTC). About 75 minutes before US news it sends a heads-up (set `NEWS_ALERTS` to `off` to stop it). Alerts use Kraken futures candles too (spot if futures can't be reached), and the worker serves those candles to the app at `/k/{spot|trade}/{contract}/{15m|1h|4h|1d}?from=…` (read-only, three contracts). It's built from `engine.js` + `alerts/worker-main.js` by `alerts/build.sh`. Rebuild it after changing the engine.
+`alerts/trendpulse-watcher.js` is one file you paste into a free Cloudflare Worker. A few minutes after every 15m candle closes (cron minutes 1 = gold, 2 = BTC, 4 = S&P, 5 = TP 4H gold, 6 = TP 4H BTC) it checks Kraken and sends new BUY/SELL signals (Quick only on the first candle of each run), TP 4H "move your stop" steps and exits, and a heads-up about 75 minutes before US news.
+
+- **Phone notifications** (Web Push): bind a KV namespace to the Worker as `TP`. In the app: Settings → Watcher link, then Notifications → pick markets → Turn on. The watcher makes its own signing key on first use (VAPID, kept in KV), encrypts each alert for each phone (RFC 8291 aes128gcm) and sends it through Apple's or Google's push service. On iPhone this needs iOS 16.4+ and the app opened from the Home Screen icon. Tapping a notification opens the app on that market and tab. Only push-service addresses are accepted, up to 10 phones. Tested: an independent library (`http_ece`) decrypts every message and the VAPID signature verifies against the watcher's key.
+- **Telegram** (optional): secrets `BOT_TOKEN` and `CHAT_ID` (open `/setup` after adding the token).
+- The Worker also passes Kraken futures candles to the app at `/k/{spot|trade}/{contract}/{15m|1h|4h|1d}?from=…` and shows its status at `/`; `/test` sends a test to everything that's on.
+- It's built from `engine.js` + `alerts/worker-main.js` by `alerts/build.sh`. Rebuild it after changing the engine.
 
 ## Research (Dec 2026)
 

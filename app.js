@@ -29,6 +29,13 @@
     market: store.get('market', 'gold'), tab: store.get('tab', 'quick'), mode: store.get('mode2', 'Strict'), auto: store.get('auto', false),
     watch: store.get('watch', ''), feed: '', sound: store.get('sound', true), hFilter: store.get('hFilter', 'all'), raw: null, res: null, scanning: false, live: NaN, liveAt: 0, scale: 1, scaleFixed: false, lastAuto: 0, err: '',
   };
+  { // opened from a notification: #m=gold&t=tp15
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (MK[h.get('m')]) S.market = h.get('m');
+    if (['quick', 'tp15', 'v3', 'hist'].includes(h.get('t'))) S.tab = h.get('t');
+    if (MK[h.get('m')]) S.fromNote = true;
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  }
   if (!MK[S.market]) S.market = 'gold';
   // Risk settings: risk per trade, daily loss limit (Kraken Prop: 3% of starting balance), account size, loss so far today
   const utcDay = () => new Date().toISOString().slice(0, 10);
@@ -839,6 +846,96 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && FC.open) closeChart(); });
 
+  // ───── Phone notifications (Web Push through your watcher) ─────
+  const pushable = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inApp = () => window.navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const MKN = { gold: 'Gold', btc: 'BTC', spx: 'S&P 500' };
+  const mkNames = (l) => l.map((m) => MKN[m]).join(', ');
+  const b64bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+  S.nMk = store.get('nMk', ['gold']);
+  function nMsg(html, cls) { const el = $('#nMsg'); el.innerHTML = html; el.className = 'wmsg ' + (cls || 'mu'); }
+  function nButtons(on) { $('#nOn').textContent = on ? 'Turn on again' : 'Turn on'; $('#nTest').hidden = !on; $('#nOff').hidden = !on; }
+  function nMarkets() { document.querySelectorAll('#nMk button').forEach((b) => b.classList.toggle('on', S.nMk.includes(b.dataset.m))); }
+  async function pushSub() { if (!pushable()) return null; const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
+  async function postW(path, body) {
+    const opt = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+    if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(12000);
+    return (await fetch(S.watch + path, opt)).json();
+  }
+  async function nTurnOn() {
+    if (!S.watch) return nMsg('Add your watcher link above first (Save &amp; test).', 'dn');
+    if (isIOS && !inApp()) return nMsg('On iPhone, notifications only work in the installed app: in Safari tap <b>Share → Add to Home Screen</b>, open TrendPulse from that icon, then tap Turn on here.', 'dn');
+    if (!pushable()) return nMsg('This browser can’t show notifications. iPhone needs iOS 16.4 or newer; on Samsung use Chrome.', 'dn');
+    if (!S.nMk.length) return nMsg('Pick at least one market.', 'dn');
+    const perm = await Notification.requestPermission();          // first thing after the tap: iPhone insists
+    if (perm !== 'granted') {
+      return nMsg(isIOS ? 'Notifications are blocked. Open iPhone <b>Settings → Notifications → TrendPulse</b>, turn on Allow Notifications, then tap Turn on again.'
+        : 'Notifications are blocked. Open the app’s info (or tap the icon left of the address) → <b>Permissions → Notifications → Allow</b>, then tap Turn on again.', 'dn');
+    }
+    nMsg('Signing this phone up…');
+    try {
+      const k = await (await fetch(S.watch + '/push/key', { cache: 'no-store' })).json();
+      if (!k.ok) return nMsg(k.need === 'kv' ? 'Your watcher needs its storage first: in Cloudflare, bind a KV namespace to your Worker with the name <b>TP</b>, then tap Turn on again.' : 'Your watcher answered with an error. Paste the newest watcher code into Cloudflare.', 'dn');
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && store.get('pushKey', '') !== k.key) { await sub.unsubscribe().catch(() => {}); sub = null; }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64bytes(k.key) });
+      store.set('pushKey', k.key);
+      const j = await postW('/push/subscribe', { sub: sub.toJSON(), markets: S.nMk });
+      if (!j.ok) throw new Error(j.error || 'sign-up refused');
+      store.set('nOn', true); store.set('nAt', Date.now()); nButtons(true);
+      nMsg(`✓ On · this phone gets ${esc(mkNames(S.nMk))} alerts, even with the app closed. Tap <b>Send a test</b>.`, 'up');
+    } catch (e) {
+      nMsg(`✕ Couldn’t sign up (${esc(e && e.message || 'no answer')}). Check the watcher link, and that your watcher has the newest code.`, 'dn');
+    }
+  }
+  async function nTest() {
+    nMsg('Sending a test…');
+    try {
+      const sub = await pushSub(); if (!sub) { nButtons(false); return nMsg('This phone isn’t signed up any more. Tap Turn on.', 'dn'); }
+      const j = await postW('/push/test', { sub: sub.toJSON() });
+      nMsg(j.ok ? '✓ Sent. It should pop up within a few seconds. Nothing? Check Focus / Do Not Disturb and that notifications are allowed for TrendPulse.'
+        : `✕ The push service refused it (${esc(j.status || j.error || '?')}). Tap Turn on again.`, j.ok ? 'up' : 'dn');
+    } catch (e) { nMsg('✕ Couldn’t reach your watcher.', 'dn'); }
+  }
+  async function nTurnOff() {
+    try { const sub = await pushSub(); if (sub) { await postW('/push/unsubscribe', { sub: sub.toJSON() }).catch(() => {}); await sub.unsubscribe(); } } catch (e) { /* already gone */ }
+    store.set('nOn', false); nButtons(false); nMsg('Off · this phone gets no notifications.');
+  }
+  async function nStart() {                                 // on opening: show the state, and re-confirm the sign-up once a day
+    nMarkets();
+    if (!store.get('nOn', false)) { nButtons(false); nMsg(pushable() || isIOS ? 'Off.' : 'This browser can’t show notifications.'); return; }
+    try {
+      const sub = await pushSub();
+      if (!sub || Notification.permission !== 'granted') { store.set('nOn', false); nButtons(false); return nMsg('Notifications were switched off on this phone. Tap Turn on to sign up again.', 'dn'); }
+      nButtons(true); nMsg(`✓ On · ${esc(mkNames(S.nMk))}`, 'up');
+      if (S.watch && Date.now() - store.get('nAt', 0) > 86400000) {
+        const k = await (await fetch(S.watch + '/push/key', { cache: 'no-store' })).json();
+        if (k.ok && k.key !== store.get('pushKey', '')) return nMsg('Your watcher has a new key. Tap <b>Turn on again</b> to keep getting alerts.', 'dn');
+        if (k.ok) { await postW('/push/subscribe', { sub: sub.toJSON(), markets: S.nMk }); store.set('nAt', Date.now()); }
+      }
+    } catch (e) { /* offline: try next time */ }
+  }
+  $('#nOn').addEventListener('click', nTurnOn);
+  $('#nTest').addEventListener('click', nTest);
+  $('#nOff').addEventListener('click', nTurnOff);
+  $('#nMk').addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const m = b.dataset.m; S.nMk = S.nMk.includes(m) ? S.nMk.filter((x) => x !== m) : S.nMk.concat(m);
+    store.set('nMk', S.nMk); nMarkets();
+    if (store.get('nOn', false) && S.nMk.length) {
+      try { const sub = await pushSub(); if (sub) { await postW('/push/subscribe', { sub: sub.toJSON(), markets: S.nMk }); nMsg(`✓ Updated · ${esc(mkNames(S.nMk))}`, 'up'); } } catch (x) { nMsg('✕ Couldn’t reach your watcher to update.', 'dn'); }
+    } else if (store.get('nOn', false)) nMsg('No market picked: you’ll only get the US news heads-up.', 'au');
+  });
+  // A tapped notification opens the app on its market and tab
+  function openFrom(m, t) {
+    if (t && ['quick', 'tp15', 'v3', 'hist'].includes(t) && t !== S.tab) { S.tab = t; store.set('tab', t); }
+    if (m && MK[m] && m !== S.market) $(`#mkt button[data-m="${m}"]`).click(); else { render(); scan(); }
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { const d = e.data || {}; if (d.type === 'open') { closeChart(); helpOpen(false); openFrom(d.market, d.tab); } });
+
   // ───── Render + controls ─────
   function render() {
     $('#pxName').textContent = MK[S.market].name + (S.feed === 'fut' ? ' · futures' : '');
@@ -943,7 +1040,9 @@
   const standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
   if (ios && !standalone) $('#install').classList.add('show');
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  nStart();
 
   idle(); render(); startLive();
+  if (S.fromNote) scan();                                   // opened by tapping a notification: show it straight away
   setInterval(tick, 1000);
 })();

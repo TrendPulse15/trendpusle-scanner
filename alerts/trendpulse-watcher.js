@@ -1,4 +1,4 @@
-// TrendPulse alerts — paste this WHOLE file into your Cloudflare Worker. Built from engine.js + alerts/worker-main.js
+// TrendPulse watcher — paste this WHOLE file into your Cloudflare Worker. Built from engine.js + alerts/worker-main.js
 /* TrendPulse engine — the maths behind both scanners.
    Ports the TradingView indicators (Pine v6) to JavaScript.
    Candles: [{t: unixSeconds, o, h, l, c, v}] oldest → newest. The newest one may still be forming. */
@@ -463,17 +463,17 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TPEngine = api;
 })(typeof self !== 'undefined' ? self : this);
 
-// ═══════════════ TrendPulse Telegram alerts (Cloudflare Worker) ═══════════════
-// Runs a few minutes after every 15m candle closes: minute 1 = gold, 2 = BTC, 4 = S&P 500,
-// 5 = Trend Pulse 4H (v3.1) gold, 6 = Trend Pulse 4H BTC: new signals, "move your stop" ladder steps and trade exits.
-// Sends a Telegram message when Trend Pulse 15 fires, or Quick scan gives a grade-A BUY/SELL.
-// Settings live in Cloudflare → your Worker → Settings → Variables and Secrets:
-//   BOT_TOKEN  (secret)  your bot's token from @BotFather
-//   CHAT_ID    (secret)  your Telegram chat ID (the /setup page sends it to you)
-//   QUICK_MIN  (optional) lowest Quick confidence that alerts, default 75. Use 101 to turn Quick alerts off.
-//   MARKETS    (optional) default "gold,btc". All three: "gold,btc,spx"
-//   RISK_USD   (optional) $ you risk per trade, used for the size in each alert. Default 20.
-//   NEWS_ALERTS (optional) "off" stops the heads-up message before US news (CPI, jobs report, Fed).
+// ═══════════════ TrendPulse watcher (Cloudflare Worker) ═══════════════
+// Checks Kraken a few minutes after every 15m candle closes (cron minute 1 = gold, 2 = BTC, 4 = S&P 500,
+// 5 = Trend Pulse 4H gold, 6 = Trend Pulse 4H BTC) and sends alerts: new BUY/SELL signals, TP 4H "move your stop"
+// steps and exits, and a heads-up before US news. Alerts go to:
+//   • your phones as notifications from the TrendPulse app (needs a KV namespace bound as TP; the app signs up), and/or
+//   • Telegram (optional: secrets BOT_TOKEN and CHAT_ID).
+// Optional variables (Settings → Variables and Secrets):
+//   QUICK_MIN  lowest Quick score that alerts, default 75. Use 101 to turn Quick alerts off.
+//   MARKETS    Telegram only: default "gold,btc". All three: "gold,btc,spx". Phones pick their markets in the app.
+//   RISK_USD   $ you risk per trade, used for the size in each alert. Default 20.
+//   NEWS_ALERTS "off" stops the heads-up before US news (CPI, jobs report, Fed).
 // New 15m signals pause from 1 h before to 1 h after US news (tested: it never hurt); TP 4H keeps running.
 // Prices: Kraken futures candles (gold = the real XAU/USD contract, the index price Kraken Prop uses). If Kraken
 // futures can't be reached, it falls back to Kraken spot (PAXG for gold). It also passes those futures candles to
@@ -568,8 +568,9 @@ async function check(market, env, force) {
   }
 
   // Quick scan: only strong (grade A by default) BUY/SELL on the candle that just closed
-  const q = r.quick, minQ = +(env.QUICK_MIN || 75);
-  if (q.d && q.conf >= minQ && (fresh || force)) {
+  const q = r.quick, minQ = +(env.QUICK_MIN || 75), pv = r.F[r.k - 1];
+  const sameRun = pv && pv.qConf >= minQ && (q.d === 1 ? pv.buyOK : pv.sellOK);   // alert once per BUY/SELL run
+  if (q.d && q.conf >= minQ && (force || (fresh && !sameRun))) {
     const buy = q.d === 1;
     const wc = q.wc, wcl = wc ? `Win chance <b>${wc.p.toFixed(0)}%</b> · ${wc.n} past signals like this averaged ${wc.avgR >= 0 ? '+' : '−'}${Math.abs(wc.avgR).toFixed(2)}R\n` : '';
     msgs.push(`⚡ <b>QUICK ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  score ${Math.round(q.conf)} (${q.grade})\n` + wcl +
@@ -585,6 +586,88 @@ async function check(market, env, force) {
     (src === 'futures' ? ` · <i>${m.fut} futures prices</i>` : ' · <i>spot prices (futures unreachable)</i>');
   return { msgs, status };
 }
+
+// ═══════════════ Phone notifications (Web Push) ═══════════════
+// The app signs a phone up at /push/subscribe. The watcher keeps its own signing key in KV (made on first use),
+// encrypts each alert for that phone (RFC 8291) and hands it to Apple's or Google's push service, signed with
+// its key (VAPID, RFC 8292). Nothing about the alert can be read on the way except by the phone.
+const PUSH_CONTACT = 'https://trendpulse15.github.io';                 // Apple wants a contact with every push
+const PUSH_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)\//i;
+const te = new TextEncoder();
+const b64e = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(s).length + 3) % 4)), (c) => c.charCodeAt(0));
+const cat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+
+async function vapidKeys(env) {
+  let v = await env.TP.get('vapid', 'json');
+  if (!v) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const priv = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    v = { priv, pub: b64e(cat([4], b64d(priv.x), b64d(priv.y))) };
+    await env.TP.put('vapid', JSON.stringify(v));
+  }
+  return v;
+}
+const jwtCache = new Map();
+async function vapidAuth(env, endpoint) {
+  const aud = new URL(endpoint).origin, now = Math.floor(Date.now() / 1000), hit = jwtCache.get(aud);
+  if (hit && hit.exp - now > 3600) return hit.h;
+  const v = await vapidKeys(env), exp = now + 12 * 3600;
+  const part = (o) => b64e(te.encode(JSON.stringify(o)));
+  const unsigned = part({ typ: 'JWT', alg: 'ES256' }) + '.' + part({ aud, exp, sub: PUSH_CONTACT });
+  const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: v.priv.x, y: v.priv.y, d: v.priv.d }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(unsigned));
+  const h = `vapid t=${unsigned}.${b64e(sig)}, k=${v.pub}`;
+  jwtCache.set(aud, { h, exp });
+  return h;
+}
+async function hkdf(salt, ikm, info, bytes) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, k, bytes * 8));
+}
+async function encryptPush(sub, text) {                    // RFC 8291 "aes128gcm", one record
+  const uaPub = b64d(sub.keys.p256dh), auth = b64d(sub.keys.auth);
+  const eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const ej = await crypto.subtle.exportKey('jwk', eph.publicKey), asPub = cat([4], b64d(ej.x), b64d(ej.y));
+  const uaKey = await crypto.subtle.importKey('raw', uaPub, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const secret = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, eph.privateKey, 256));
+  const ikm = await hkdf(auth, secret, cat(te.encode('WebPush: info'), [0], uaPub, asPub), 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, cat(te.encode('Content-Encoding: aes128gcm'), [0]), 16);
+  const nonce = await hkdf(salt, ikm, cat(te.encode('Content-Encoding: nonce'), [0]), 12);
+  const aes = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aes, cat(te.encode(text), [2])));
+  const rs = new Uint8Array(4); new DataView(rs.buffer).setUint32(0, 4096);
+  return cat(salt, rs, [65], asPub, ct);
+}
+async function sendPush(env, sub, msg) {                     // → the push service's HTTP status (201 = delivered to it)
+  const body = await encryptPush(sub, JSON.stringify(msg));
+  const r = await fetch(sub.endpoint, { method: 'POST', body, headers: {
+    Authorization: await vapidAuth(env, sub.endpoint), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high' } });
+  return r.status;
+}
+const validSub = (s) => s && typeof s.endpoint === 'string' && PUSH_HOSTS.test(s.endpoint) && s.keys && typeof s.keys.p256dh === 'string' && typeof s.keys.auth === 'string';
+const plain = (h) => String(h).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function toPush(html, market) {                            // Telegram-style message → notification title + text
+  const lines = plain(html).split('\n').map((l) => l.trim()).filter(Boolean);
+  const title = lines[0] || 'TrendPulse';
+  const tab = /TP 4H/.test(title) ? 'v3' : /TP15/.test(title) ? 'tp15' : 'quick';
+  return { title, body: lines.slice(1).join('\n'), market: market || null, tab };
+}
+async function readSubs(env) { return env.TP ? ((await env.TP.get('subs', 'json')) || []) : []; }
+async function pushOut(env, subs, market, msgs) {          // market null = every phone (news heads-up)
+  if (!env.TP || !msgs.length) return;
+  const gone = [];
+  for (const s of subs) {
+    if (market && !(s.markets || []).includes(market)) continue;
+    for (const m of msgs) {
+      const st = await sendPush(env, s, toPush(m, market)).catch(() => 0);
+      if (st === 404 || st === 410) { gone.push(s.endpoint); break; }   // the phone dropped this sign-up
+    }
+  }
+  if (gone.length) await env.TP.put('subs', JSON.stringify((await readSubs(env)).filter((s) => !gone.includes(s.endpoint))));
+}
+const tgOn = (env) => !!(env.BOT_TOKEN && env.CHAT_ID);
 
 // Heads-up before US news. Sent by the first market's run only, when the pause starts within the next 15 minutes,
 // so it goes out once per release. Times are relative because the worker doesn't know your time zone.
@@ -642,29 +725,30 @@ function marketsFor(env) {
   return String(env.MARKETS || 'gold,btc').split(',').map((s) => s.trim().toLowerCase()).filter((s) => MARKET[s]);
 }
 
-const page = (body) => new Response(`<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrendPulse alerts</title>` +
-  `<body style="font:17px/1.5 system-ui;background:#070A12;color:#E8ECF4;padding:28px;max-width:560px;margin:auto"><h2 style="color:#22D3EE">⚡ TrendPulse alerts</h2>${body}</body>`,
-  { headers: { 'content-type': 'text/html; charset=utf-8' } });
 
 export default {
   async scheduled(event, env, ctx) {
-    const first = String(event.cron).trim()[0];
-    if (first === '5' || first === '6') {                          // one market per run keeps each run light
-      const mk = first === '5' ? 'gold' : 'btc';
-      if (!env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(mk)) return;
-      ctx.waitUntil((async () => {
-        const { msgs } = await checkV3(mk, env, false);
-        for (const text of msgs) await tg(env, env.CHAT_ID, text);
-      })());
-      return;
-    }
-    const market = Object.keys(MARKET).find((k) => MARKET[k].min === first);
-    if (!market || !env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
+    const first = String(event.cron).trim()[0], now = Math.floor(Date.now() / 1000);
     ctx.waitUntil((async () => {
-      const heads = market === marketsFor(env)[0] && String(env.NEWS_ALERTS || '').toLowerCase() !== 'off' ? newsHeadsUp(Math.floor(Date.now() / 1000)) : null;
-      if (heads) await tg(env, env.CHAT_ID, heads);
-      const { msgs } = await check(market, env, false);
-      for (const text of msgs) await tg(env, env.CHAT_ID, text);
+      const subs = await readSubs(env);
+      const wantTg = (mk) => tgOn(env) && marketsFor(env).includes(mk);
+      const wants = (mk) => wantTg(mk) || subs.some((s) => (s.markets || []).includes(mk));
+      const deliver = async (mk, msgs) => {
+        if (!msgs.length) return;
+        if (mk === null ? tgOn(env) : wantTg(mk)) for (const text of msgs) await tg(env, env.CHAT_ID, text);
+        await pushOut(env, subs, mk, msgs);
+      };
+      if (first === '1' && String(env.NEWS_ALERTS || '').toLowerCase() !== 'off') {   // news heads-up: once, from the gold run
+        const heads = newsHeadsUp(now);
+        if (heads) await deliver(null, [heads]);
+      }
+      if (first === '5' || first === '6') {                                         // one market per run keeps each run light
+        const mk = first === '5' ? 'gold' : 'btc';
+        if (wants(mk)) await deliver(mk, (await checkV3(mk, env, false)).msgs);
+        return;
+      }
+      const market = Object.keys(MARKET).find((k) => MARKET[k].min === first);
+      if (market && wants(market)) await deliver(market, (await check(market, env, false)).msgs);
     })());
   },
 
@@ -681,34 +765,75 @@ export default {
         return new Response(r.body, { status: r.status, headers: cors });
       } catch (e) { return new Response('{"error":"Kraken futures unreachable"}', { status: 502, headers: cors }); }
     }
-    if (!env.BOT_TOKEN) return page('<p>Step missing: add your bot token as a secret named <b>BOT_TOKEN</b>, then reload.</p>');
 
-    if (path === '/setup') {
-      if (env.CHAT_ID) return page('<p>✅ Already set up. Open <b>/test</b> to send yourself a test alert.</p>');
-      const j = await (await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/getUpdates`)).json();
-      const ids = [...new Set((j.result || []).map((u) => u.message && u.message.chat && u.message.chat.type === 'private' ? u.message.chat.id : null).filter(Boolean))];
-      if (!ids.length) return page('<p>Open Telegram, send any message (like <b>hi</b>) to your new bot, then reload this page.</p>');
-      for (const id of ids) await tg(env, id, `✅ <b>TrendPulse is connected!</b>\nYour chat ID is <code>${id}</code>\nAdd it in Cloudflare as a secret named <b>CHAT_ID</b>.`);
-      return page('<p>📨 Check Telegram: your bot just sent you your chat ID.</p>');
+    // Phone notifications: the app signs up, changes markets, tests, or signs off
+    if (path.startsWith('/push/')) {
+      const hd = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'cache-control': 'no-store', 'content-type': 'application/json' };
+      const out = (o, st) => new Response(JSON.stringify(o), { status: st || 200, headers: hd });
+      if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: hd });
+      if (!env.TP) return out({ ok: false, need: 'kv' });
+      try {
+        if (path === '/push/key') return out({ ok: true, key: (await vapidKeys(env)).pub });
+        const j = await req.json().catch(() => ({}));
+        if (!validSub(j.sub)) return out({ ok: false, error: 'not a phone sign-up' }, 400);
+        const sub = { endpoint: j.sub.endpoint, keys: { p256dh: j.sub.keys.p256dh, auth: j.sub.keys.auth } };
+        if (path === '/push/subscribe') {
+          const markets = (Array.isArray(j.markets) ? j.markets : []).filter((m) => MARKET[m]);
+          const list = (await readSubs(env)).filter((s) => s.endpoint !== sub.endpoint);
+          list.push({ ...sub, markets, at: Math.floor(Date.now() / 1000) });
+          await env.TP.put('subs', JSON.stringify(list.slice(-10)));                 // up to 10 phones
+          return out({ ok: true, markets, phones: Math.min(list.length, 10) });
+        }
+        if (path === '/push/unsubscribe') {
+          await env.TP.put('subs', JSON.stringify((await readSubs(env)).filter((s) => s.endpoint !== sub.endpoint)));
+          return out({ ok: true });
+        }
+        if (path === '/push/test') {
+          const nx = TPE.nextNews(Math.floor(Date.now() / 1000));
+          const st = await sendPush(env, sub, { title: '🔔 TrendPulse notifications are on', market: null, tab: 'quick',
+            body: 'You’ll get new BUY/SELL signals, TP 4H stop moves and a heads-up before US news, even with the app closed.' + (nx ? `\nNext US news: ${nx.name}, ${utcText(nx.t)}.` : '') });
+          return out({ ok: st >= 200 && st < 300, status: st });
+        }
+        return out({ ok: false, error: 'unknown' }, 404);
+      } catch (e) { return out({ ok: false, error: String(e.message || e) }, 500); }
     }
 
+    const html = (body) => new Response(`<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrendPulse watcher</title>` +
+      `<body style="font:17px/1.5 system-ui;background:#070A12;color:#E8ECF4;padding:28px;max-width:560px;margin:auto"><h2 style="color:#22D3EE">⚡ TrendPulse watcher</h2>${body}</body>`,
+      { headers: { 'content-type': 'text/html; charset=utf-8' } });
+
+    if (path === '/setup') {                                                          // Telegram (optional)
+      if (!env.BOT_TOKEN) return html('<p>Telegram is optional. To use it, add your bot token as a secret named <b>BOT_TOKEN</b>, then reload.</p>');
+      if (env.CHAT_ID) return html('<p>✅ Telegram is set up. Open <b>/test</b> to send yourself a test alert.</p>');
+      const j = await (await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/getUpdates`)).json();
+      const ids = [...new Set((j.result || []).map((u) => u.message && u.message.chat && u.message.chat.type === 'private' ? u.message.chat.id : null).filter(Boolean))];
+      if (!ids.length) return html('<p>Open Telegram, send any message (like <b>hi</b>) to your new bot, then reload this page.</p>');
+      for (const id of ids) await tg(env, id, `✅ <b>TrendPulse is connected!</b>\nYour chat ID is <code>${id}</code>\nAdd it in Cloudflare as a secret named <b>CHAT_ID</b>.`);
+      return html('<p>📨 Check Telegram: your bot just sent you your chat ID.</p>');
+    }
+
+    const subs = await readSubs(env);
     if (path === '/test') {
-      if (!env.CHAT_ID) return page('<p>Open <b>/setup</b> first.</p>');
+      const mks = [...new Set([...(tgOn(env) ? marketsFor(env) : []), ...subs.flatMap((s) => s.markets || [])])];
       const lines = [];
-      for (const mk of marketsFor(env)) {
+      for (const mk of mks) {
         try {
           const { msgs, status } = await check(mk, env, true);
-          for (const text of msgs) await tg(env, env.CHAT_ID, text);
+          if (tgOn(env) && marketsFor(env).includes(mk)) for (const text of msgs) await tg(env, env.CHAT_ID, text);
           lines.push(status);
           if (mk === 'gold' || mk === 'btc') lines.push((await checkV3(mk, env, true)).status);
         } catch (e) { lines.push(`<b>${MARKET[mk].label}</b>: couldn't reach Kraken (${String(e.message || e).replace(/[<>&]/g, '')})`); }
       }
       const nx = TPE.nextNews(Math.floor(Date.now() / 1000));
       if (nx) lines.push(`📅 Next US news: <b>${nx.name}</b> · ${utcText(nx.t)} · new 15m signals pause 1 h before to 1 h after`);
-      await tg(env, env.CHAT_ID, `🔔 <b>Test alert</b> · TrendPulse is watching:\n${lines.join('\n')}`);
-      return page('<p>📨 Sent! Check Telegram.</p>');
+      const summary = `🔔 <b>Test alert</b> · TrendPulse is watching:\n${lines.join('\n')}`;
+      if (tgOn(env)) await tg(env, env.CHAT_ID, summary);
+      await pushOut(env, subs, null, [summary]);
+      return html(`<p>📨 Sent to ${subs.length} phone${subs.length === 1 ? '' : 's'}${tgOn(env) ? ' and Telegram' : ''}.</p><p>${lines.join('<br>')}</p>`);
     }
 
-    return page(`<p>Running. Alerts go out about a minute after each 15m candle closes.</p><p>Open <b>/test</b> to get a test alert.</p>`);
+    return html(`<p>✅ Running. Kraken is checked a few minutes after every 15-minute candle closes.</p>` +
+      `<p>📱 Phone notifications: ${env.TP ? `on · ${subs.length} phone${subs.length === 1 ? '' : 's'} signed up${subs.length ? ' (' + [...new Set(subs.flatMap((s) => s.markets || []))].map((m) => MARKET[m].label).join(', ') + ')' : ' · turn them on in the app’s Settings'}` : 'storage missing · bind a KV namespace to this Worker as <b>TP</b>'}</p>` +
+      `<p>✈️ Telegram: ${tgOn(env) ? 'on' : 'off (optional)'}</p><p>Open <b>/test</b> to send a test to everything that’s on.</p>`);
   },
 };
