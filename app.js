@@ -6,8 +6,10 @@
   // pair = Kraken candles used for the maths · ws = Kraken futures product whose index price is shown live
   const MK = {
     gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD', word: 'gold',
+      v3: 'Tested on 3.3 years of Kraken gold (Aug 2023 – Dec 2026): 88 trades, profit factor 1.82, +38.7R after fees.',
       src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
-    btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
+    btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin',
+      v3: 'Tested on 5.4 years of Kraken BTC (Jul 2021 – Dec 2026): 128 trades, profit factor 1.60, +43.6R after fees, every year profitable.', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
     spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500',
       src: 'S&P 500 signals use Kraken’s SPYx candles (tokenized S&P 500 fund, about the index ÷ 10). Prices are SPYx prices; the % moves match the index.' },
   };
@@ -52,11 +54,12 @@
     S.scanning = true; S.err = ''; busy(true);
     const mk = S.market, m = MK[mk];
     try {
-      const jobs = [ohlc(m.pair, 15, m.ac), ohlc(m.pair, 60, m.ac), ohlc(m.pair, 240, m.ac)];
-      if (mk === 'gold') jobs.push(ohlc('EURUSD', 15).catch(() => []));
-      const [c15, c60, c240, eur15] = await Promise.all(jobs);
+      const jobs = [ohlc(m.pair, 15, m.ac), ohlc(m.pair, 60, m.ac), ohlc(m.pair, 240, m.ac),
+        mk === 'gold' ? ohlc('EURUSD', 15).catch(() => []) : Promise.resolve([]),
+        m.v3 ? ohlc(m.pair, 1440, m.ac) : Promise.resolve([])];
+      const [c15, c60, c240, eur15, c1d] = await Promise.all(jobs);
       if (mk !== S.market) return;
-      S.raw = { c15, c60, c240, eur15, market: mk };
+      S.raw = { c15, c60, c240, eur15, market: mk }; S.c1d = c1d;
       S.scaleFixed = false;
       compute();
     } catch (e) {
@@ -68,7 +71,9 @@
   }
 
   function compute() {
-    S.res = TPEngine.analyze({ ...S.raw, now: Math.floor(Date.now() / 1000), mode: S.mode });
+    const now = Math.floor(Date.now() / 1000);
+    S.res = TPEngine.analyze({ ...S.raw, now, mode: S.mode });
+    S.v3 = MK[S.market].v3 && S.c1d && S.c1d.length ? TPEngine.analyzeV3({ c15: S.raw.c15, c240: S.raw.c240, c1d: S.c1d, now, market: S.market }) : null;
     S.scale = 1; S.scaleFixed = false;
     if (fin(S.live) && S.live > 0) { S.scale = S.live / S.res.C[S.res.f].c; S.scaleFixed = true; }
     render();
@@ -208,6 +213,85 @@
     drawTPChart();
   }
 
+  // ───── Trend Pulse 4H (v3.1) screen ─────
+  function v3Unavailable() {
+    return `<div class="card"><b class="au">Not available for the S&amp;P 500</b><div class="mu" style="font-size:13px;margin-top:6px">Trend Pulse 4H lost money on Kraken's S&amp;P data in testing (profit factor 0.33 over the past year), so it's switched off here. Use it on gold or BTC.</div></div>`;
+  }
+  function renderV3() {
+    const out = $('#vOut');
+    if (!MK[S.market].v3) { out.innerHTML = v3Unavailable(); return; }
+    if (S.err && !S.v3) { out.innerHTML = errorCard(); return; }
+    if (!S.v3) return;
+    const v = S.v3, t = v.trade, rules = v.rules;
+    const exits = v.events.filter((e) => e.type === 'exit');
+    v.lastExit = exits.length ? exits[exits.length - 1].t : (v.H[0] ? v.H[0].t : 0);
+    let html = '';
+    if (v.state === 'waiting') {
+      const c = v.cond, want = c ? c.trend : 0, ok = (x) => x === want;
+      const rows = c ? [
+        ['4H trend (SuperTrend)', true, want === 1 ? '▲ up' : '▼ down'],
+        ['EMA 21 vs EMA 55', ok(c.ema), c.ema === 1 ? '21 above 55' : '21 below 55'],
+        ['RSI vs 50', ok(c.rsi), c.rsi === 1 ? 'above 50' : 'below 50'],
+        ['Price vs EMA 200', ok(c.base), c.base === 1 ? 'above' : 'below'],
+        ['Daily trend agrees', ok(c.daily), c.daily === 1 ? '▲ up' : c.daily === -1 ? '▼ down' : '—'],
+        ['Trend strength (ADX over 25)', c.adx > 25, c.adx.toFixed(0)],
+      ] : [];
+      const n = rows.filter((x) => x[1]).length, side = want === 1 ? 'BUY' : 'SELL';
+      html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">No open trade · next 4H check in <span class="num" id="vNext"></span></div><div class="since num" id="vSince"></div></div>${ring(n / 6 * 100, HEX[want === 1 ? 'up' : 'dn'], true)}</div></div>` +
+        `<div class="card"><h3>NEXT ${side} NEEDS ALL 6 · ${n} OF 6 RIGHT NOW</h3><div class="cond">` +
+        rows.map((x) => `<div><span>${x[0]}</span><span class="${x[1] ? 'up' : 'dn'}">${x[1] ? '✓' : '✕'} ${x[2]}</span></div>`).join('') + '</div>' +
+        (n === 6 ? `<div class="mu" style="font-size:12px;margin-top:8px">All 6 agree, but this trend move already had its signal. The next one comes after the 4H trend flips.</div>` : '') + '</div>';
+    } else {
+      const d = t.d, k = d === 1 ? 'up' : 'dn', word = d === 1 ? 'Buy' : 'Sell';
+      const pc = (p) => (Math.abs(p - t.e) / t.e * 100).toFixed(2) + '%';
+      const enter = v.state === 'enter';
+      const head = enter ? (d === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : (d === 1 ? '▲ LONG RUNNING' : '▼ SHORT RUNNING');
+      const sub = enter ? '4H signal · entry window open' : 'In a trade · manage it, don’t open a new one';
+      html += `<div class="status ${d === 1 ? 'buy' : 'sell'}"><div class="shead"><div><div class="sword" style="color:${COL[k]}">${head}</div><div class="ssub">${sub}</div><div class="since num" id="vSince"></div></div>` +
+        `<div style="text-align:right;flex:none"><div class="num" id="vNowR" style="font-size:24px;font-weight:700"></div><div class="mu" style="font-size:11px">profit now</div></div></div>` +
+        `<div class="track"><em style="left:${(100 / (rules.rr + 1)).toFixed(1)}%"></em><i id="vDot" style="left:0%"></i></div><div class="tlab"><span>STOP −1R</span><span>entry</span><span>TARGET +${rules.rr}R</span></div>` +
+        `<div class="alertline" id="vAlert"></div></div>` +
+        `<div class="card rows"><div class="row"><span class="k">${word} at</span><span class="v num">${fmt(disp(t.e))}</span></div>` +
+        `<div class="row"><span class="k">Stop ${t.step ? 'now (moved up)' : 'loss'}</span><span class="v num ${t.step ? 'up' : 'dn'}">${fmt(disp(t.sl))} · ${t.step ? 'locks +' + rules.steps[t.step - 1][1] + 'R' : '−' + pc(t.sl)}</span></div>` +
+        `<div class="row"><span class="k">Target (${rules.rr}R)</span><span class="v num up">${fmt(disp(t.tp))} · +${pc(t.tp)}</span></div>` +
+        (fin(t.nextTrig) ? `<div class="row"><span class="k">Next step</span><span class="v num au">at ${fmt(disp(t.nextTrig))} → stop to ${fmt(disp(t.nextLock))}</span></div>` : '') +
+        (enter ? `<div class="row"><span class="k">Too late past</span><span class="v num au">${fmt(disp(t.late))}</span></div><div class="row"><span class="k">Time left to enter</span><span class="v num" id="vCount"></span></div>` : '') +
+        `<div class="steps">${rules.steps.map((s, i) => `<div class="${t.step > i ? 'hit' : ''}">${t.step > i ? '✓ ' : ''}at +${s[0]}R<b>stop → +${s[1]}R</b></div>`).join('')}</div></div>`;
+    }
+    html += chartBox('vChart', 'Trend Pulse 4H levels and signals').replace('last 12 h · 15m', 'last 7 days · 4H');
+    const n = v.trades.length, wr = n ? Math.round(100 * v.wins / n) + '%' : '—';
+    html += `<div class="card"><h3>LAST ${Math.round(v.days)} DAYS · REPLAYED ON KRAKEN DATA</h3><div class="stats">` +
+      `<div class="stat"><div class="v">${n}</div><div class="k">trades</div></div>` +
+      `<div class="stat"><div class="v ${n && v.wins / n >= 0.4 ? 'up' : 'mu'}">${wr}</div><div class="k">${v.wins}W ${v.losses}L</div></div>` +
+      `<div class="stat"><div class="v ${v.totR >= 0 ? 'up' : 'dn'}">${v.totR >= 0 ? '+' : '−'}${Math.abs(v.totR).toFixed(1)}R</div><div class="k">after fees</div></div></div>` +
+      `<div class="mu" style="font-size:12px;margin-top:8px">${MK[S.market].v3} R = what you risk per trade: at $20 risk, +1R is +$20.</div></div>` +
+      `<details><summary>How Trend Pulse 4H trades</summary><ul class="rules">` +
+      `<li>Checks once every 4 hours, when a 4H candle closes.</li>` +
+      `<li><b>BUY</b> when all 6 agree: 4H SuperTrend up, EMA 21 above EMA 55, RSI above 50, price above EMA 200, daily SuperTrend up, ADX over 25. <b>SELL</b> is the mirror. One signal per trend move.</li>` +
+      `<li>Stop: 1.5 × ATR (−1R). Target: ${rules.rr}R.</li>` +
+      `<li>Stop ladder: at +1.5R move the stop to +0.5R, at +2.5R to +1.5R, at +3.5R to +2.5R.</li>` +
+      `<li>Exit early if the 4H trend flips. Don't enter after 4 hours, or once price is already 1R in your favour.</li></ul></details>`;
+    out.innerHTML = html;
+    drawV3Chart();
+  }
+  function drawV3Chart() {
+    const v = S.v3; if (!v || !v.H.length) return;
+    const H = v.H, L = [], last = H.length - 1;
+    if (v.state !== 'waiting') {
+      const t = v.trade, from = Math.max(0, last - Math.floor((H[last].t - t.T) / 14400) - 1);
+      L.push({ p: t.tp, c: HEX.up, t: 'TARGET', w: 2 }, { p: t.sl, c: HEX.dn, t: t.step ? 'STOP ↑' : 'STOP', w: 2 }, { p: t.e, c: HEX.cy, t: 'ENTRY', dash: [5, 4] });
+      if (fin(t.nextTrig)) L.push({ p: t.nextTrig, c: HEX.au, t: 'STEP ' + (t.step + 1), dash: [2, 3], w: 1 });
+      L.forEach((x) => { x.from = from; });
+    }
+    const marks = [];
+    v.sigs.forEach((s) => { if (s.sig) marks.push({ i: s.j, type: 'sig', dir: s.sig }); });
+    v.trades.forEach((tr) => {
+      let i = last; while (i > 0 && H[i].t >= tr.tEnd) i--;
+      marks.push({ i, type: tr.R > 0 ? 'tp' : 'sl', dir: tr.d });
+    });
+    drawChart('vChart', L, marks, { C: H, n: 42, line: v.emaFast, up: (i) => (v.sigs[i] ? v.sigs[i].dir4h === -1 : true), forming: -1 });
+  }
+
   // ───── Live bits, refreshed every second ─────
   function tick() {
     $('#px').textContent = fin(S.live) ? fmt(S.live) : S.res ? fmt(disp(S.res.C[S.res.f].c)) : '—';
@@ -220,6 +304,7 @@
     const stale = r.forming && now >= candleEnd;
     $('#qStale').classList.toggle('show', stale);
     $('#tStale').classList.toggle('show', stale);
+    $('#vStale').classList.toggle('show', stale && !!S.v3);
     if (stale && S.auto && !S.scanning && S.lastAuto !== candleEnd && now >= candleEnd + 3) { S.lastAuto = candleEnd; scan(); }
 
     const q = r.quick, qe = $('#qEntry'), qv = $('#qValid');
@@ -261,18 +346,46 @@
         sub.textContent = ranPast ? 'Price already ran past the late line · don’t chase' : expired ? 'Entry window ended · scan again' : 'Entry window open';
       }
     }
+    // Trend Pulse 4H live bits
+    const v = S.v3;
+    if (v && S.tab === 'v3') {
+      const tr = v.trade, vn = $('#vNext'), vs = $('#vSince'), vc = $('#vCount');
+      if (vn) vn.textContent = dur(v.nextCheck - now);
+      if (vs) {
+        const since = v.state === 'waiting' ? v.lastExit : tr.T;
+        const word = v.state === 'waiting' ? 'WAITING' : v.state === 'enter' ? (tr.d === 1 ? 'BUY NOW' : 'SELL NOW') : 'In this trade';
+        vs.textContent = `⏱ ${word} for ${dur(now - since)} · since ${hhmm(since)}`;
+      }
+      if (vc) vc.textContent = mmss(tr.windowEnd - now);
+      if (tr && fin(tr.e)) {
+        const nowR = (px - tr.e) * tr.d / tr.risk, nr = $('#vNowR');
+        if (nr) { nr.textContent = (nowR >= 0 ? '+' : '−') + Math.abs(nowR).toFixed(2) + 'R'; nr.style.color = nowR >= 0 ? COL.up : COL.dn; }
+        const dt = $('#vDot'); if (dt) dt.style.left = (Math.max(0, Math.min(1, (nowR + 1) / (v.rules.rr + 1))) * 100).toFixed(1) + '%';
+        const al = $('#vAlert');
+        if (al) {
+          let msg = '';
+          if (tr.d === 1 ? px <= tr.sl : px >= tr.sl) msg = 'Price is at your stop: the trade has likely closed. Scan again.';
+          else if (fin(tr.nextTrig) && (tr.d === 1 ? px >= tr.nextTrig : px <= tr.nextTrig)) msg = `Price reached +${tr.nextTrigR}R: move your stop to ${fmt(disp(tr.nextLock))} now.`;
+          else if (v.state === 'enter' && (tr.d === 1 ? px >= tr.late : px <= tr.late)) msg = 'Price already ran past the late line: don’t chase this one.';
+          else if (v.state === 'enter' && now >= tr.windowEnd) msg = 'The 4-hour entry window has ended: don’t enter now.';
+          al.textContent = msg; al.classList.toggle('show', !!msg);
+        }
+      }
+    }
     if (S.tab === 'quick' && $('#qChart')) drawQuickChart();
     if (S.tab === 'tp15' && $('#tChart')) drawTPChart();
+    if (S.tab === 'v3' && $('#vChart')) drawV3Chart();
   }
 
   // ───── Mini chart ─────
-  function drawChart(id, levels, marks) {
+  function drawChart(id, levels, marks, src) {
     const cv = document.getElementById(id);
     if (!cv || !S.res) return;
-    cv._args = [levels, marks];
-    if (!cv._ro) { cv._ro = new ResizeObserver(() => drawChart(id, cv._args[0], cv._args[1])); cv._ro.observe(cv); }
+    cv._args = [levels, marks, src];
+    if (!cv._ro) { cv._ro = new ResizeObserver(() => drawChart(id, cv._args[0], cv._args[1], cv._args[2])); cv._ro.observe(cv); }
     if (cv.clientWidth === 0) return;
-    const r = S.res, C = r.C, nb = 48, s0 = Math.max(0, C.length - nb);
+    const r = S.res, C = src ? src.C : r.C, nb = src ? src.n : 48, s0 = Math.max(0, C.length - nb);
+    const line = src ? src.line : r.ema21, upAt = src ? src.up : (i) => r.F[i].qRaw >= 0, formingI = src ? src.forming : (r.forming ? r.f : -1);
     const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
     cv.width = W * dpr; cv.height = H * dpr;
     const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
@@ -292,15 +405,15 @@
     }
     for (const [w, a] of [[7, 0.12], [2, 0.95]]) {      // glowing pulse line (EMA 21)
       for (let i = s0 + 1; i < C.length; i++) {
-        const e0 = r.ema21[i - 1], e1 = r.ema21[i];
+        const e0 = line[i - 1], e1 = line[i];
         if (!fin(e0) || !fin(e1)) continue;
-        g.strokeStyle = (r.F[i].qRaw >= 0 ? 'rgba(0,230,138,' : 'rgba(255,77,109,') + a + ')';
+        g.strokeStyle = (upAt(i) ? 'rgba(0,230,138,' : 'rgba(255,77,109,') + a + ')';
         g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(X(i - 1), Y(e0)); g.lineTo(X(i), Y(e1)); g.stroke();
       }
     }
     for (let i = s0; i < C.length; i++) {                // candles
       const c = C[i], up = c.c >= c.o, col = up ? HEX.up : HEX.dn, x = X(i);
-      g.globalAlpha = i === r.f && r.forming ? 0.55 : 1;
+      g.globalAlpha = i === formingI ? 0.55 : 1;
       g.strokeStyle = col; g.lineWidth = 1; g.beginPath(); g.moveTo(x, Y(c.h)); g.lineTo(x, Y(c.l)); g.stroke();
       const top = Y(Math.max(c.o, c.c)), bh = Math.max(1, Math.abs(Y(c.o) - Y(c.c)));
       g.fillStyle = col; g.fillRect(x - bw * 0.32, top, bw * 0.64, bh);
@@ -363,27 +476,30 @@
     document.querySelectorAll('#mkt button').forEach((b) => b.classList.toggle('on', b.dataset.m === S.market));
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === S.tab));
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.mode));
-    $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15';
+    $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15'; $('#v3').hidden = S.tab !== 'v3';
     $('#auto').checked = !!S.auto;
-    if (S.tab === 'quick') renderQuick(); else renderTP();
+    if (S.tab === 'quick') renderQuick(); else if (S.tab === 'tp15') renderTP(); else renderV3();
     tick();
   }
   function busy(on) {
     $('#scanBtn').classList.toggle('busy', on);
     $('#scanSub').textContent = on ? 'reading Kraken…' : S.res ? 'tap to scan again' : 'tap for a reading';
     $('#scanBtn2').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
+    $('#scanBtn3').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
   }
   function idle() {
     $('#qOut').innerHTML = `<p class="idle">Tap <b>SCAN</b> for a <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> reading on ${MK[S.market].word} with a confidence score.</p>`;
     $('#tOut').innerHTML = `<p class="idle">Tap <b>Scan now</b> to replay Trend Pulse 15 on the latest ${MK[S.market].word} candles.</p>`;
+    $('#vOut').innerHTML = MK[S.market].v3 ? `<p class="idle">Tap <b>Scan now</b> for Trend Pulse 4H (v3.1) on ${MK[S.market].word}: 4-hour trend signals with the stop ladder that tested best on years of Kraken data.</p>` : v3Unavailable();
   }
 
   $('#scanBtn').addEventListener('click', scan);
   $('#scanBtn2').addEventListener('click', scan);
+  $('#scanBtn3').addEventListener('click', scan);
   $('#mkt').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.dataset.m === S.market) return;
     S.market = b.dataset.m; store.set('market', S.market);
-    S.res = null; S.raw = null; S.live = NaN; S.scale = 1; S.scaleFixed = false; S.err = '';
+    S.res = null; S.raw = null; S.v3 = null; S.c1d = null; S.live = NaN; S.scale = 1; S.scaleFixed = false; S.err = '';
     idle(); render(); startLive(); scan();
   });
   $('#tabs').addEventListener('click', (e) => {

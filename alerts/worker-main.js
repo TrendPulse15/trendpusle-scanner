@@ -1,6 +1,7 @@
 
 // ═══════════════ TrendPulse Telegram alerts (Cloudflare Worker) ═══════════════
-// Runs a few minutes after every 15m candle closes: minute 1 = gold, 2 = BTC, 4 = S&P 500.
+// Runs a few minutes after every 15m candle closes: minute 1 = gold, 2 = BTC, 4 = S&P 500,
+// 5 = Trend Pulse 4H (v3.1) gold, 6 = Trend Pulse 4H BTC: new signals, "move your stop" ladder steps and trade exits.
 // Sends a Telegram message when Trend Pulse 15 fires, or Quick scan gives a grade-A BUY/SELL.
 // Settings live in Cloudflare → your Worker → Settings → Variables and Secrets:
 //   BOT_TOKEN  (secret)  your bot's token from @BotFather
@@ -88,6 +89,38 @@ async function check(market, env, force) {
   return { msgs, status };
 }
 
+// Trend Pulse 4H (v3.1): alert on anything that happened in the 15 minutes before this run
+async function checkV3(market, env, force) {
+  const m = MARKET[market];
+  const [c15, c240, c1d] = await Promise.all([ohlc(m.pair, 15, 120, m.ac), ohlc(m.pair, 240, 400, m.ac), ohlc(m.pair, 1440, 120, m.ac)]);
+  const now = Math.floor(Date.now() / 1000);
+  const v = TPE.analyzeV3({ c15, c240, c1d, now, market });
+  let scale = 1;
+  if (m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
+  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  const pc = (a, b) => (Math.abs(a - b) / b * 100).toFixed(2) + '%';
+  const msgs = [];
+  const recent = v.events.filter((e) => e.t > now - 900 && e.t <= now);
+  const tr = v.trade, side = (d) => (d === 1 ? 'long' : 'short');
+  for (const e of recent) {
+    if (e.type === 'signal') {
+      const risk = Math.abs(e.e - e.sl), late = e.e + e.d * risk;
+      msgs.push(`${e.d === 1 ? '🟢 ▲' : '🔴 ▼'} <b>TP 4H ${e.d === 1 ? 'BUY' : 'SELL'} · ${m.label}</b> (v3.1)\n` +
+        `Entry: <b>${fmt(e.e)}</b> · within 4 hours, not past ${fmt(late)}\n` +
+        `Stop: ${fmt(e.sl)} (−${pc(e.sl, e.e)})\nTarget (5R): ${fmt(e.tp)} (+${pc(e.tp, e.e)})\n` +
+        `Stop ladder: at ${fmt(e.e + e.d * 1.5 * risk)} → stop to ${fmt(e.e + e.d * 0.5 * risk)}`);
+    } else if (e.type === 'step') {
+      msgs.push(`🪜 <b>TP 4H · ${m.label} ${side(e.d)}</b>: step ${e.step} of 3 reached.\nMove your stop to <b>${fmt(e.sl)}</b> (locks +${e.lockR}R).`);
+    } else if (e.type === 'exit') {
+      const why = e.why === 'target' ? 'target hit 🎯' : e.why === 'flip' ? 'the 4H trend flipped' : e.why;
+      msgs.push(`🏁 <b>TP 4H · ${m.label} ${side(e.d)} closed</b>: ${why} · ${e.R >= 0 ? '+' : '−'}${Math.abs(e.R).toFixed(2)}R after fees`);
+    }
+  }
+  const status = `<b>${m.label} TP 4H</b>: ` + (v.state === 'waiting' ? 'waiting for a signal' :
+    `${side(tr.d)} ${v.state === 'enter' ? 'entry window open' : 'running'} · stop ${fmt(tr.sl)} · target ${fmt(tr.tp)}`);
+  return { msgs: force && !msgs.length ? [] : msgs, status };
+}
+
 function marketsFor(env) {
   return String(env.MARKETS || 'gold,btc').split(',').map((s) => s.trim().toLowerCase()).filter((s) => MARKET[s]);
 }
@@ -99,6 +132,15 @@ const page = (body) => new Response(`<!DOCTYPE html><meta name="viewport" conten
 export default {
   async scheduled(event, env, ctx) {
     const first = String(event.cron).trim()[0];
+    if (first === '5' || first === '6') {                          // one market per run keeps each run light
+      const mk = first === '5' ? 'gold' : 'btc';
+      if (!env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(mk)) return;
+      ctx.waitUntil((async () => {
+        const { msgs } = await checkV3(mk, env, false);
+        for (const text of msgs) await tg(env, env.CHAT_ID, text);
+      })());
+      return;
+    }
     const market = Object.keys(MARKET).find((k) => MARKET[k].min === first);
     if (!market || !env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
     ctx.waitUntil((async () => {
@@ -128,6 +170,7 @@ export default {
           const { msgs, status } = await check(mk, env, true);
           for (const text of msgs) await tg(env, env.CHAT_ID, text);
           lines.push(status);
+          if (mk === 'gold' || mk === 'btc') lines.push((await checkV3(mk, env, true)).status);
         } catch (e) { lines.push(`<b>${MARKET[mk].label}</b>: couldn't reach Kraken (${String(e.message || e).replace(/[<>&]/g, '')})`); }
       }
       await tg(env, env.CHAT_ID, `🔔 <b>Test alert</b> · TrendPulse is watching:\n${lines.join('\n')}`);

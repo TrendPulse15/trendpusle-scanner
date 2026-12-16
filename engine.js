@@ -304,6 +304,91 @@
     }
   }
 
-  const api = { analyze, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
+  // ───── Trend Pulse v3.1: 4H signals, daily trend filter, 3-step stop ladder ─────
+  // Entries exactly as the TradingView v3. Changes (tested on 5.4 years of Kraken BTC and 3.3 years of gold):
+  // target 5R instead of 2R, and the stop steps up: at +1.5R → lock +0.5R, at +2.5R → +1.5R, at +3.5R → +2.5R.
+  const V3 = { slMult: 1.5, rr: 5, adxMin: 25, steps: [[1.5, 0.5], [2.5, 1.5], [3.5, 2.5]], lateR: 1, windowSec: 4 * 3600 };
+  function analyzeV3(o) {
+    const { c15, c240, c1d, now } = o;
+    const fee = o.market === 'gold' ? 0.02 : 0.04;
+    const H = c240.filter((x) => x.t + 14400 <= now);                  // closed 4H candles only
+    const D = c1d;
+    const hc = H.map((x) => x.c);
+    const st = supertrend(H, 3, 10), dd = supertrend(D, 3, 10);
+    const fast = ema(hc, 21), slow = ema(hc, 55), base = ema(hc, 200), r = rsi(hc, 14), a = atr(H, 10), x = adx(H, 14);
+    const dayDir = new Map(D.map((k, i) => [k.t, dd.dir[i]]));
+    // Signals: one check per 4H close, with the same "one signal per trend move" state machine
+    const sigs = []; let state = 0;
+    for (let j = 0; j < H.length; j++) {
+      const T = H[j].t + 14400, day = T - (T % 86400), hd = dayDir.get(day - 86400);
+      const bull = st.dir[j] < 0, bear = st.dir[j] > 0, hUp = hd < 0, hDn = hd > 0, adxOk = x[j] > V3.adxMin;
+      const cond = {
+        trend: bull ? 1 : -1, ema: fast[j] > slow[j] ? 1 : -1, rsi: r[j] > 50 ? 1 : r[j] < 50 ? -1 : 0,
+        base: H[j].c > base[j] ? 1 : H[j].c < base[j] ? -1 : 0, daily: hUp ? 1 : hDn ? -1 : 0, adx: x[j],
+      };
+      const ready = fin(base[j]) && fin(x[j]) && hd !== undefined;
+      const lc = ready && bull && cond.ema === 1 && cond.rsi === 1 && cond.base === 1 && hUp && adxOk;
+      const sc = ready && bear && cond.ema === -1 && cond.rsi === -1 && cond.base === -1 && hDn && adxOk;
+      if ((state === 1 && bear) || (state === -1 && bull)) state = 0;
+      let sig = 0;
+      if (lc && state !== 1) { sig = 1; state = 1; } else if (sc && state !== -1) { sig = -1; state = -1; }
+      sigs.push({ T, sig, dir4h: bull ? -1 : 1, close: H[j].c, atr: a[j], cond, j });
+    }
+    const sigAt = new Map(sigs.map((s) => [s.T, s]));
+    // Price path: 4H candles before the 15m history starts, closed 15m candles after it
+    const f0 = c15.length ? c15[0].t : Infinity;
+    const path = H.filter((k) => k.t + 14400 <= f0).concat(c15.filter((k) => k.t + 900 <= now));
+    const trades = [], events = []; let cur = null;
+    for (const b of path) {
+      const s = (b.t % 14400 === 0) ? sigAt.get(b.t) : undefined;
+      if (s) {
+        if (cur && s.dir4h !== (cur.d === 1 ? -1 : 1)) close(cur, b.o, 'flip', b.t);
+        if (!cur && s.sig) {
+          const d = s.sig, risk = V3.slMult * s.atr;
+          cur = { d, e: s.close, risk, sl: s.close - d * risk, tp: s.close + d * risk * V3.rr, T: s.T, best: s.close, step: 0, open: true };
+          events.push({ type: 'signal', t: s.T, d, e: cur.e, sl: cur.sl, tp: cur.tp });
+        }
+      }
+      if (!cur) continue;
+      const hitSL = cur.d === 1 ? b.l <= cur.sl : b.h >= cur.sl;
+      const hitTP = cur.d === 1 ? b.h >= cur.tp : b.l <= cur.tp;
+      if (hitSL) { close(cur, cur.sl, cur.step ? 'stop (locked profit)' : 'stop', b.t + (b.t >= f0 ? 900 : 14400)); continue; }
+      if (hitTP) { close(cur, cur.tp, 'target', b.t + (b.t >= f0 ? 900 : 14400)); continue; }
+      cur.best = cur.d === 1 ? Math.max(cur.best, b.h) : Math.min(cur.best, b.l);
+      V3.steps.forEach(([trig, lock], k) => {
+        if (k >= cur.step && (cur.best - cur.e) * cur.d >= trig * cur.risk) {
+          cur.step = k + 1; cur.sl = cur.e + cur.d * lock * cur.risk;
+          events.push({ type: 'step', t: b.t + (b.t >= f0 ? 900 : 14400), d: cur.d, step: k + 1, sl: cur.sl, lockR: lock });
+        }
+      });
+    }
+    function close(tr, px, why, t) {
+      const R = (px - tr.e) * tr.d / tr.risk - (2 * fee / 100 * tr.e) / tr.risk;
+      trades.push({ ...tr, exit: px, why, R, tEnd: t, open: false });
+      events.push({ type: 'exit', t, d: tr.d, why, R, px });
+      cur = null;
+    }
+    // Where things stand right now
+    const last = sigs[sigs.length - 1], live = c15.length ? c15[c15.length - 1].c : H[H.length - 1].c;
+    let state2 = 'waiting', info = {};
+    if (cur) {
+      const age = now - cur.T, lateLvl = cur.e + cur.d * V3.lateR * cur.risk;
+      const late = cur.d === 1 ? live >= lateLvl : live <= lateLvl;
+      state2 = age < V3.windowSec && cur.step === 0 && !late ? 'enter' : 'manage';
+      const nx = V3.steps[cur.step];
+      info = { ...cur, late: lateLvl, windowEnd: cur.T + V3.windowSec, nowR: (live - cur.e) * cur.d / cur.risk,
+        nextTrig: nx ? cur.e + cur.d * nx[0] * cur.risk : NaN, nextLock: nx ? cur.e + cur.d * nx[1] * cur.risk : NaN, nextLockR: nx ? nx[1] : NaN, nextTrigR: nx ? nx[0] : NaN };
+    }
+    const done = trades.filter((t) => t.T >= (path[0] ? path[0].t : 0));
+    const wins = done.filter((t) => t.R > 0).length;
+    return {
+      state: state2, trade: info, cond: last ? last.cond : null, nextCheck: H.length ? H[H.length - 1].t + 2 * 14400 : NaN,
+      lastClose4h: H.length ? H[H.length - 1].t + 14400 : NaN, trades: done, wins, losses: done.length - wins,
+      totR: done.reduce((s, t) => s + t.R, 0), days: path.length ? (now - path[0].t) / 86400 : 0, events, fee,
+      H, emaFast: fast, sigs, rules: V3,
+    };
+  }
+
+  const api = { analyze, analyzeV3, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TPEngine = api;
 })(typeof self !== 'undefined' ? self : this);

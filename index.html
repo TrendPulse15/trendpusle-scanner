@@ -52,7 +52,7 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
 .dot.on{background:var(--bull);box-shadow:0 0 10px var(--bull);animation:blink 1.6s infinite}
 @keyframes blink{50%{opacity:.35}}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
 .tabs button{padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;font-size:14px;color:var(--mute);min-height:46px}
 .tabs button.on{color:var(--ink);border-color:rgba(34,211,238,.55);box-shadow:0 0 0 1px rgba(34,211,238,.25),0 0 22px rgba(34,211,238,.12)}
 .install{display:none;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px dashed rgba(34,211,238,.45);font-size:13px;color:var(--mute)}
@@ -67,7 +67,7 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
   <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">offline</span></div>
 </section>
 <div class="install" id="install">Install on your iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>.</div>
-<nav class="tabs" id="tabs"><button data-t="quick" class="on">⚡ Quick scan</button><button data-t="tp15">◎ Trend Pulse 15</button></nav>
+<nav class="tabs" id="tabs"><button data-t="quick" class="on">⚡ Quick</button><button data-t="tp15">◎ TP 15</button><button data-t="v3">◆ TP 4H</button></nav>
 
 <style>
 .scanbox{display:grid;place-items:center;padding:8px 0 18px}
@@ -129,11 +129,26 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 .stat .v{font:700 20px var(--num)}
 .stat .k{font-size:11px;color:var(--mute)}
 h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.steps div{border-radius:10px;padding:8px;text-align:center;font-size:12px;background:var(--panel2);border:1px solid var(--line);color:var(--mute)}
+.steps div.hit{border-color:rgba(0,230,138,.6);color:var(--bull);background:rgba(0,230,138,.08)}
+.steps b{display:block;font:700 14px var(--num)}
+.cond{display:grid;gap:6px}
+.cond div{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-radius:10px;background:var(--panel2);font-size:13px}
+.cond span:first-child{color:var(--mute)}
+.alertline{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,201,74,.12);border:1px solid rgba(255,201,74,.5);color:var(--gold);font-weight:700;font-size:14px;display:none}
+.alertline.show{display:block}
+.rules{font-size:13px;color:var(--mute);line-height:1.6;margin:0;padding-left:18px}
 </style>
 <section id="tp15" hidden>
   <button class="rescan" id="scanBtn2">⟳ Scan now</button>
   <div class="stale" id="tStale">A new candle has closed · tap Scan now to update</div>
   <div id="tOut"><p class="idle">Tap <b>Scan now</b> to replay Trend Pulse 15 on the latest candles. You'll see whether there's a trade to enter right now, the trigger price to watch, and how the last 7 days went.</p></div>
+</section>
+<section id="v3" hidden>
+  <button class="rescan" id="scanBtn3">⟳ Scan now</button>
+  <div class="stale" id="vStale">A new candle has closed · tap Scan now to update</div>
+  <div id="vOut"><p class="idle">Tap <b>Scan now</b> for Trend Pulse 4H (v3.1): the 4-hour trend signals with the stop-ladder that tested best on 5 years of Kraken data.</p></div>
 </section>
 </main>
 
