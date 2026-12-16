@@ -40,3 +40,4 @@ Both 15m brains were replayed on every candle of Kraken history (BTC Dec 2022 â€
 - Re-weighting the factors barely helped: a combined model ranked winners about as well as the existing confidence score (AUC ~0.52).
 - What mattered was target size versus fees, confidence and weekends. New rules: Quick stop 3 ATR, target 2R, close after 8 h, Strict mode = 75%; TP15 target 2R (stop 3 ATR), only confidence 60%+, no weekends.
 - Gold: profitable on the unseen months (TP15 profit factor 1.26, Quick Strict 1.34). BTC and S&P: no 15m setting beat the fees; the app labels them practice only. For BTC use Trend Pulse 4H.
+- Win chance: the app shows, for each signal's score band, how often past signals under the current rules actually won after fees, how many there were and their average result (in R). Built from the same history; checked on months it wasn't built from (within about Â±4 points for most bands; S&P rougher).

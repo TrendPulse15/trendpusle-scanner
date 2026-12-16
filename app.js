@@ -121,11 +121,11 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(); else { startLive(); tick(); } });
 
   // ───── Pieces ─────
-  function ring(conf, hex, small) {
+  function ring(conf, hex, small, label) {
     const R = 44, L = 2 * Math.PI * R, f = Math.max(0, Math.min(100, fin(conf) ? conf : 0)) / 100;
     return `<div class="ring${small ? ' mini' : ''}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${R}" fill="none" stroke="#1C2538" stroke-width="8"/>` +
       `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${hex}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(L * f).toFixed(1)} ${L.toFixed(1)}" style="filter:drop-shadow(0 0 5px ${hex})"/></svg>` +
-      `<b><span>${fin(conf) ? Math.round(conf) : 0}%${small ? '' : '<small>confidence</small>'}</span></b></div>`;
+      `<b><span>${fin(conf) ? Math.round(conf) : 0}%${small ? '' : `<small>${label || 'confidence'}</small>`}</span></b></div>`;
   }
   const arrow = (v) => v > 0.15 ? '<b class="up">▲</b>' : v < -0.15 ? '<b class="dn">▼</b>' : '<b class="mu">•</b>';
   const dirW = (v) => v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
@@ -133,6 +133,16 @@
 
   function errorCard() {
     return `<div class="card"><b class="au">Couldn't reach Kraken</b><div class="mu" style="font-size:13px;margin-top:4px">${S.err.replace(/[<>&]/g, '')}. Check your connection and tap scan again.</div></div>`;
+  }
+
+  // ───── Win chance wording ─────
+  function wcText(wc, ifTaken, brain) {
+    if (!wc) return brain === 'tp15' ? 'Scores under 60 aren\u2019t traded, so there\u2019s no track record for them.' : 'Too weak to trade: no track record at this score.';
+    const r = (wc.avgR >= 0 ? '+' : '−') + Math.abs(wc.avgR).toFixed(2) + 'R';
+    const n = wc.n.toLocaleString('en-US');
+    const flat = brain === 'quick' && S.market === 'btc' ? ' On BTC the score doesn\u2019t change the odds.' : '';
+    return `${ifTaken ? 'If taken: ' : ''}${wc.p.toFixed(0)}% of ${n} past ${MK[S.market].word} signals scored ${wc.lo}–${wc.hi} won · average ${r} per trade after fees (${wc.span}).${flat} ` +
+      `<span class="mu">Targets are 2× the stop, so about 36% wins breaks even.</span>`;
   }
 
   // ───── Quick scan screen ─────
@@ -160,8 +170,9 @@
       ['Session', `<b class="cy">●</b>`, v.sess.name],
     ];
     out.innerHTML =
-      `<div class="card verdict">${ring(q.conf, HEX[k])}<div><div class="vword" style="color:${COL[k]}">${word}</div>` +
-      `<div class="vsub">${q.reason}</div><span class="chip" style="color:${COL[k]}">GRADE ${q.grade} · ${S.mode.toUpperCase()} MODE</span>` +
+      `<div class="card verdict">${q.wc ? ring(q.wc.p, HEX[k], false, 'win chance') : ring(q.conf, HEX.mu, false, 'score')}<div><div class="vword" style="color:${COL[k]}">${word}</div>` +
+      `<div class="vsub">${q.reason}</div><span class="chip" style="color:${COL[k]}">SCORE ${Math.round(q.conf)} · GRADE ${q.grade} · ${S.mode.toUpperCase()}</span>` +
+      `<div class="wcline">${wcText(q.wc, d === 0, 'quick')}</div>` +
       `<div class="since num" id="qSince"></div></div></div>` +
       `<div class="card rows"><div class="row"><span class="k">Best entry</span><span class="v" id="qEntry"></span></div>` +
       `<div class="row"><span class="k">Valid for</span><span class="v num" id="qValid"></span></div>` +
@@ -187,7 +198,7 @@
       const lk = t.trendUp ? 'up' : t.trendDn ? 'dn' : 'mu';
       const trig = t.trendUp ? `<span class="up">BUY</span> if a 15m candle closes above (and confidence 60%+)` : t.trendDn ? `<span class="dn">SELL</span> if a 15m candle closes below (and confidence 60%+)` : 'No 1H trend yet';
       const lvl = t.trendUp ? t.trigHigh : t.trendDn ? t.trigLow : NaN;
-      html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">No trade open · watching for a breakout</div><div class="since num" id="tSince"></div></div>${ring(t.lean, HEX[lk], true)}</div></div>` +
+      html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">No trade open · watching for a breakout</div><div class="since num" id="tSince"></div></div>${t.wcLean ? ring(t.wcLean.p, HEX[lk], true) : ring(t.lean, HEX.mu, true)}</div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${trig}</span><span class="v num">${fmt(disp(lvl))}</span></div>` +
         `<div class="row"><span class="k">1H trend</span><span class="v ${lk}">${t.trendUp ? '▲ Up' : t.trendDn ? '▼ Down' : '—'}</span></div>` +
         `<div class="row"><span class="k">4H trend</span><span class="v ${t.h4 > 0 ? 'up' : t.h4 < 0 ? 'dn' : 'mu'}">${t.h4 > 0 ? '▲ Up' : t.h4 < 0 ? '▼ Down' : 'Mixed'}</span></div>` +
@@ -197,14 +208,15 @@
       const cls = enter ? (t.dir === 1 ? 'buy' : 'sell') : 'miss';
       const word = enter ? (t.dir === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : '✕ MISSED';
       const sub = enter ? 'Entry window open' : `Don't enter · ${t.missReason || 'trade still running'}`;
-      html += `<div class="status ${cls}"><div class="shead"><div><div class="sword" style="color:${enter ? COL[k] : COL.au}">${word}</div><div class="ssub" id="tSub">${sub}</div><div class="since num" id="tSince"></div></div>${ring(t.conf, HEX[enter ? k : 'au'], true)}</div>` +
+      html += `<div class="status ${cls}"><div class="shead"><div><div class="sword" style="color:${enter ? COL[k] : COL.au}">${word}</div><div class="ssub" id="tSub">${sub}</div><div class="since num" id="tSince"></div></div>${ring(t.wcTrade ? t.wcTrade.p : t.conf, HEX[enter ? k : 'au'], true)}</div>` +
         `<div class="track"><em style="left:50%"></em><i id="tDot" style="left:50%"></i></div><div class="tlab"><span>STOP</span><span>entry</span><span>TARGET</span></div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${t.dir === 1 ? 'Buy' : 'Sell'} at</span><span class="v num">${fmt(disp(t.entry))}</span></div>` +
         `<div class="row"><span class="k">Take profit</span><span class="v num up">${fmt(disp(t.tp))} · +${t.tpPct.toFixed(2)}%</span></div>` +
         `<div class="row"><span class="k">Stop loss</span><span class="v num dn">${fmt(disp(t.sl))} · −${t.slPct.toFixed(2)}%</span></div>` +
         (enter ? `<div class="row"><span class="k">Too late past</span><span class="v num au">${fmt(disp(t.late))}</span></div>` +
           `<div class="row"><span class="k">Time left to enter</span><span class="v num" id="tCount"></span></div>` : '') +
-        `<div class="row"><span class="k">Confidence</span><span class="v">${Math.round(t.conf)}% · grade ${t.grade}</span></div></div>`;
+        `<div class="row"><span class="k">Win chance</span><span class="v">${t.wcTrade ? t.wcTrade.p.toFixed(0) + '% · ' : ''}score ${Math.round(t.conf)} (${t.grade})</span></div>` +
+        `<div class="wcline" style="padding:0 4px">${wcText(t.wcTrade, false, 'tp15')}</div></div>`;
     }
     html += chartBox('tChart', t.state === 'waiting' ? 'Breakout trigger and signals' : 'Trade levels and signals');
     const tot = t.wins + t.losses, hiT = t.hiW + t.hiL, loT = t.loW + t.loL;
@@ -256,7 +268,7 @@
       const enter = v.state === 'enter';
       const head = enter ? (d === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : (d === 1 ? '▲ LONG RUNNING' : '▼ SHORT RUNNING');
       const sub = enter ? '4H signal · entry window open' : 'In a trade · manage it, don’t open a new one';
-      html += `<div class="status ${d === 1 ? 'buy' : 'sell'}"><div class="shead"><div><div class="sword" style="color:${COL[k]}">${head}</div><div class="ssub">${sub}</div><div class="since num" id="vSince"></div></div>` +
+      html += `<div class="status ${d === 1 ? 'buy' : 'sell'}"><div class="shead"><div><div class="sword" style="color:${COL[k]}">${head}</div><div class="ssub">${sub}</div><div class="since num" id="vSince"></div>${v.track ? `<div class="wcline">Win chance ${v.track.p.toFixed(0)}%: that's how many of ${v.track.n} past TP 4H ${MK[S.market].word} trades won · average ${v.track.avgR >= 0 ? '+' : '−'}${Math.abs(v.track.avgR).toFixed(2)}R (${v.track.span}).</div>` : ''}</div>` +
         `<div style="text-align:right;flex:none"><div class="num" id="vNowR" style="font-size:24px;font-weight:700"></div><div class="mu" style="font-size:11px">profit now</div></div></div>` +
         `<div class="track"><em style="left:${(100 / (rules.rr + 1)).toFixed(1)}%"></em><i id="vDot" style="left:0%"></i></div><div class="tlab"><span>STOP −1R</span><span>entry</span><span>TARGET +${rules.rr}R</span></div>` +
         `<div class="alertline" id="vAlert"></div></div>` +

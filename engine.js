@@ -113,6 +113,18 @@
   }
   const grade = (c) => c >= 75 ? 'A' : c >= 55 ? 'B' : c >= 35 ? 'C' : 'D';
 
+  // ───── Win chance: how often past signals with the same score actually won (after fees) ─────
+  // Built Dec 2026 from every signal on Kraken history under the current rules: [from, to, win %, signals, avg R]
+  // Checked on months it wasn't built from: within about ±4 points for most bands (S&P rougher: one year of data).
+  const CAL = {"quick":{"gold":[[40,50,41.1,7216,-0.064],[50,60,44.5,5853,0.027],[60,70,44.5,4116,0.027],[70,75,44.5,1340,0.027],[75,80,47.3,695,0.108],[80,90,47.3,967,0.108],[90,101,49.0,302,0.108]],"btc":[[40,50,39.7,7393,-0.075],[50,60,39.7,7265,-0.075],[60,70,39.7,6163,-0.041],[70,75,39.7,2797,-0.039],[75,80,39.7,2169,-0.039],[80,90,39.7,3336,-0.039],[90,101,39.7,2921,-0.039]],"spx":[[40,50,33.6,2213,-0.296],[50,60,33.6,1669,-0.296],[60,70,34.2,1177,-0.282],[70,75,38.1,458,-0.236],[75,80,38.2,295,-0.184],[80,90,39.0,414,-0.184],[90,101,41.4,269,-0.131]]},"tp15":{"gold":[[60,70,37.9,454,0.025],[70,80,42.7,280,0.187],[80,90,42.7,188,0.187],[90,101,44.4,120,0.256]],"btc":[[60,70,30.7,314,-0.183],[70,80,33.8,319,-0.076],[80,90,35.5,309,-0.009],[90,101,40.2,589,0.136]],"spx":[[60,70,29.0,103,-0.357],[70,80,41.6,51,0.035],[80,90,41.6,40,0.035],[90,101,41.7,45,0.076]]},"span":{"gold":"Aug 2023 \u2013 Dec 2026","btc":"Dec 2022 \u2013 Dec 2026","spx":"Dec 2025 \u2013 Dec 2026"},"v3":{"btc":[44.5,128,0.341,"Jul 2021 \u2013 Dec 2026"],"gold":[47.7,88,0.44,"Aug 2023 \u2013 Dec 2026"]}};
+  function winChance(brain, market, score) {
+    const rows = CAL[brain] && CAL[brain][market];
+    if (!rows || !fin(score)) return null;
+    for (const [lo, hi, p, n, avgR] of rows) if (score >= lo && score < hi) return { p, n, avgR, lo, hi: Math.min(hi - 1, 100), span: CAL.span[market] };
+    return null;
+  }
+  const trackV3 = (market) => { const v = CAL.v3[market]; return v ? { p: v[0], n: v[1], avgR: v[2], span: v[3] } : null; };
+
   // ───── Main analysis ─────
   function analyze(o) {
     const { c15: C, c60, c240, eur15, market, now } = o;
@@ -222,7 +234,7 @@
       if (d !== 0) reason = 'Confirmed on the last closed candle';
       else if (v.spike) reason = 'Spike candle · sit this one out';
       else if (v.wkdBlock) reason = isGold ? 'Weekend · the gold market is closed' : 'Weekend · the US stock market is closed';
-      else if (v.qConf < thr) reason = `Leaning ${lean} · needs ${thr}%`;
+      else if (v.qConf < thr) reason = `Leaning ${lean} · score ${Math.round(v.qConf)}, needs ${thr}`;
       else if ((v.qRaw > 0 && v.rsi >= 78) || (v.qRaw < 0 && v.rsi <= 22)) reason = 'Too stretched · don’t chase';
       else reason = 'Candle didn’t confirm';
       const a = v.atr14, slMult = 3, tpR = 2;        // tested: stop 3 ATR, target 2R, close after 8 h (was 1.2 ATR / 1.5R)
@@ -231,7 +243,7 @@
       let s = k;
       while (s - 1 >= 0 && dirAt(s - 1) === d) s--;
       return {
-        streakN: k - s + 1, streakSince: C[s].t + 900, streakAtLeast: s === 0 || F[s - 1] === null,
+        wc: winChance('quick', market, v.qConf), streakN: k - s + 1, streakSince: C[s].t + 900, streakAtLeast: s === 0 || F[s - 1] === null,
         d, conf: v.qConf, grade: grade(v.qConf), lean, reason, thr,
         ref: x.c, atr: a,
         edge: d ? x.c + d * 0.25 * a : N, bail: d ? x.c - d * 0.5 * a : N,
@@ -301,6 +313,7 @@
         tpPct: Math.abs(tTP - tE) / tE * 100, slPct: Math.abs(tE - tSL) / tE * 100,
         trendUp: vf.stUp, trendDn: vf.stDn, trigHigh: vf.hh, trigLow: vf.ll, lean,
         wins, losses, hiW, hiL, loW, loL, sigs, netPct, last, marks, days: daysCovered, fee, h4: vf.vH4,
+        wcTrade: winChance('tp15', market, tConf), wcLean: winChance('tp15', market, lean),
         since, sinceApprox, sinceAtLeast,
       };
     }
@@ -387,10 +400,10 @@
       state: state2, trade: info, cond: last ? last.cond : null, nextCheck: H.length ? H[H.length - 1].t + 2 * 14400 : NaN,
       lastClose4h: H.length ? H[H.length - 1].t + 14400 : NaN, trades: done, wins, losses: done.length - wins,
       totR: done.reduce((s, t) => s + t.R, 0), days: path.length ? (now - path[0].t) / 86400 : 0, events, fee,
-      H, emaFast: fast, sigs, rules: V3,
+      H, emaFast: fast, sigs, rules: V3, track: trackV3(o.market),
     };
   }
 
-  const api = { analyze, analyzeV3, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
+  const api = { analyze, analyzeV3, winChance, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TPEngine = api;
 })(typeof self !== 'undefined' ? self : this);

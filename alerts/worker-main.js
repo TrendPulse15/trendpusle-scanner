@@ -67,7 +67,8 @@ async function check(market, env, force) {
   const sig = t.marks.find((x) => x.type === 'sig' && x.i === r.k);
   if (sig && (fresh || force)) {
     const buy = sig.dir === 1;
-    msgs.push(`${buy ? '🟢 ▲' : '🔴 ▼'} <b>TP15 ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  ${Math.round(t.conf)}% (grade ${t.grade})\n` +
+    const wc = t.wcTrade, wcl = wc ? `Win chance <b>${wc.p.toFixed(0)}%</b> · ${wc.n} past signals like this averaged ${wc.avgR >= 0 ? '+' : '−'}${Math.abs(wc.avgR).toFixed(2)}R\n` : '';
+    msgs.push(`${buy ? '🟢 ▲' : '🔴 ▼'} <b>TP15 ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  score ${Math.round(t.conf)} (${t.grade})\n` + wcl +
       `Entry: <b>${fmt(t.entry)}</b>  · enter within 60 min\n` +
       `Take profit: ${fmt(t.tp)}  (+${t.tpPct.toFixed(2)}%)\n` +
       `Stop loss: ${fmt(t.sl)}  (−${t.slPct.toFixed(2)}%)\n` +
@@ -78,13 +79,14 @@ async function check(market, env, force) {
   const q = r.quick, minQ = +(env.QUICK_MIN || 75);
   if (q.d && q.conf >= minQ && (fresh || force)) {
     const buy = q.d === 1;
-    msgs.push(`⚡ <b>QUICK ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  ${Math.round(q.conf)}% (grade ${q.grade})\n` +
+    const wc = q.wc, wcl = wc ? `Win chance <b>${wc.p.toFixed(0)}%</b> · ${wc.n} past signals like this averaged ${wc.avgR >= 0 ? '+' : '−'}${Math.abs(wc.avgR).toFixed(2)}R\n` : '';
+    msgs.push(`⚡ <b>QUICK ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  score ${Math.round(q.conf)} (${q.grade})\n` + wcl +
       `Best entry: ${buy ? 'up to' : 'down to'} <b>${fmt(q.edge)}</b>  · valid until the next candle closes\n` +
       `Target: +${q.tpPct.toFixed(2)}% (${fmt(q.tp)})\n` +
       `Stop: −${q.slPct.toFixed(2)}% (${fmt(q.sl)})\nIf neither is hit, close after ${q.holdH} hours.` + tag);
   }
 
-  const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} ${Math.round(q.conf)}% · ` +
+  const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} (score ${Math.round(q.conf)}${q.wc ? ', ' + q.wc.p.toFixed(0) + '% win chance' : ''}) · ` +
     (t.state === 'enter' ? `TP15 ${t.dir === 1 ? 'BUY' : 'SELL'} window open` : t.state === 'missed' ? 'TP15 trade running (missed)' :
       t.trendUp ? `TP15 waiting · BUY above ${fmt(t.trigHigh)}` : t.trendDn ? `TP15 waiting · SELL below ${fmt(t.trigLow)}` : 'TP15 waiting');
   return { msgs, status };
@@ -109,7 +111,8 @@ async function checkV3(market, env, force) {
       msgs.push(`${e.d === 1 ? '🟢 ▲' : '🔴 ▼'} <b>TP 4H ${e.d === 1 ? 'BUY' : 'SELL'} · ${m.label}</b> (v3.1)\n` +
         `Entry: <b>${fmt(e.e)}</b> · within 4 hours, not past ${fmt(late)}\n` +
         `Stop: ${fmt(e.sl)} (−${pc(e.sl, e.e)})\nTarget (5R): ${fmt(e.tp)} (+${pc(e.tp, e.e)})\n` +
-        `Stop ladder: at ${fmt(e.e + e.d * 1.5 * risk)} → stop to ${fmt(e.e + e.d * 0.5 * risk)}`);
+        `Stop ladder: at ${fmt(e.e + e.d * 1.5 * risk)} → stop to ${fmt(e.e + e.d * 0.5 * risk)}` +
+        (v.track ? `\nWin chance ${v.track.p.toFixed(0)}% · ${v.track.n} past trades averaged +${v.track.avgR.toFixed(2)}R` : ''));
     } else if (e.type === 'step') {
       msgs.push(`🪜 <b>TP 4H · ${m.label} ${side(e.d)}</b>: step ${e.step} of 3 reached.\nMove your stop to <b>${fmt(e.sl)}</b> (locks +${e.lockR}R).`);
     } else if (e.type === 'exit') {
