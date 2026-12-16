@@ -6,12 +6,13 @@
   // pair = Kraken candles used for the maths · ws = Kraken futures product whose index price is shown live
   const MK = {
     gold: { pair: 'PAXGUSD', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD', word: 'gold', edge: true, unit: 'oz', qdp: 3, fee: 0.02,
-      quickTest: 'Tested on 3.3 years of Kraken gold: Strict (grade A) signals were profitable on months the settings never saw (profit factor 1.34).',
+      quickTest: 'Tested on 3.3 years of Kraken gold: Strict signals were profitable on months the settings never saw (profit factor 1.60).',
+      quickOther: 'Quick and Balanced were profitable on gold in testing too (profit factor 1.25 and 1.46), but Strict earned the most per trade.',
       tpTest: 'Tested on 3.3 years of Kraken gold: profitable on months the settings never saw (profit factor 1.26), every year positive.',
       v3: 'Tested on 3.3 years of Kraken gold (Aug 2023 – Dec 2026): 88 trades, profit factor 1.82, +38.7R after fees.',
       src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
     btc: { pair: 'XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', edge: false, unit: 'BTC', qdp: 4, fee: 0.04,
-      quickTest: 'Practice only: on 4 years of Kraken BTC no 15m setting beat the fees. For BTC, use TP 4H.',
+      quickTest: 'Practice only: on 4 years of Kraken BTC, Quick came out about break-even after fees. For BTC, use TP 4H.',
       tpTest: 'Practice only: on 4 years of Kraken BTC no 15m setting beat the fees. For BTC, use TP 4H.',
       v3: 'Tested on 5.4 years of Kraken BTC (Jul 2021 – Dec 2026): 128 trades, profit factor 1.60, +43.6R after fees, every year profitable.', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
     spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500', edge: false, unit: 'SPYx', qdp: 2, fee: 0.04,
@@ -172,7 +173,7 @@
     const n = wc.n.toLocaleString('en-US');
     const flat = brain === 'quick' && S.market === 'btc' ? ' On BTC the score doesn\u2019t change the odds.' : '';
     return `${ifTaken ? 'If taken: ' : ''}${wc.p.toFixed(0)}% of ${n} past ${MK[S.market].word} signals scored ${wc.lo}–${wc.hi} won · average ${r} per trade after fees (${wc.span}).${flat} ` +
-      `<span class="mu">Targets are 2× the stop, so about 36% wins breaks even.</span>`;
+      `<span class="mu">${brain === 'quick' ? 'Wins include trades closed by the stop ladder at a locked profit, so watch the average result.' : 'Targets are 2× the stop, so about 36% wins breaks even.'}</span>`;
   }
 
   // ───── Quick scan screen ─────
@@ -208,8 +209,9 @@
       `<div class="row"><span class="k">Valid for</span><span class="v num" id="qValid"></span></div>` +
       `<div class="tiles"><div class="tile"><div class="k">Target</div><div class="v num up">${d ? '+' + q.tpPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.tp)) : 'no trade'}</div></div>` +
       `<div class="tile"><div class="k">Stop</div><div class="v num dn">${d ? '−' + q.slPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.sl)) : 'no trade'}</div></div></div>` +
-      (d ? `<div class="mu" style="font-size:12px;margin-top:8px">If neither is hit, close the trade after ${q.holdH} hours.</div><div id="qSize"></div>` : '') +
-      `<div class="edge ${MK[S.market].edge && S.mode === 'Strict' ? 'ok' : 'no'}">${MK[S.market].edge && S.mode !== 'Strict' ? 'Only Strict mode was profitable in testing. Quick and Balanced show more signals but lost money.' : MK[S.market].quickTest}</div></div>` +
+      (d ? `<div class="steps">${q.steps.map((s, i) => `<div>at ${fmt(disp(s.trigP))}<b>stop → ${fmt(disp(s.lockP))}</b></div>`).join('')}</div>` +
+        `<div class="mu" style="font-size:12px;margin-top:8px">Stop ladder: when price reaches each level, move your stop there (locks +0.5R, +1.5R, +2.5R). If nothing is hit, close the trade after ${q.holdH} hours.</div><div id="qSize"></div>` : '') +
+      `<div class="edge ${MK[S.market].edge && S.mode === 'Strict' ? 'ok' : 'no'}">${MK[S.market].edge && S.mode !== 'Strict' ? MK[S.market].quickOther : MK[S.market].quickTest}</div></div>` +
       chartBox('qChart', d ? 'Entry, target and stop' : 'Price and pulse line') +
       `<details${store.get('whyOpen', false) ? ' open' : ''} id="whyBox"><summary>Why ${word}?</summary><div class="why">${why.map((w) => `<div><span>${w[0]}</span>${w[1]}<span class="num">${w[2]}</span></div>`).join('')}</div></details>`;
     $('#whyBox').addEventListener('toggle', (e) => store.set('whyOpen', e.target.open));

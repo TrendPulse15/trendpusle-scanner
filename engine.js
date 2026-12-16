@@ -116,7 +116,7 @@
   // ───── Win chance: how often past signals with the same score actually won (after fees) ─────
   // Built Dec 2026 from every signal on Kraken history under the current rules: [from, to, win %, signals, avg R]
   // Checked on months it wasn't built from: within about ±4 points for most bands (S&P rougher: one year of data).
-  const CAL = {"quick":{"gold":[[40,50,41.1,7216,-0.064],[50,60,44.5,5853,0.027],[60,70,44.5,4116,0.027],[70,75,44.5,1340,0.027],[75,80,47.3,695,0.108],[80,90,47.3,967,0.108],[90,101,49.0,302,0.108]],"btc":[[40,50,39.7,7393,-0.075],[50,60,39.7,7265,-0.075],[60,70,39.7,6163,-0.041],[70,75,39.7,2797,-0.039],[75,80,39.7,2169,-0.039],[80,90,39.7,3336,-0.039],[90,101,39.7,2921,-0.039]],"spx":[[40,50,33.6,2213,-0.296],[50,60,33.6,1669,-0.296],[60,70,34.2,1177,-0.282],[70,75,38.1,458,-0.236],[75,80,38.2,295,-0.184],[80,90,39.0,414,-0.184],[90,101,41.4,269,-0.131]]},"tp15":{"gold":[[60,70,37.9,454,0.025],[70,80,42.7,280,0.187],[80,90,42.7,188,0.187],[90,101,44.4,120,0.256]],"btc":[[60,70,30.7,314,-0.183],[70,80,33.8,319,-0.076],[80,90,35.5,309,-0.009],[90,101,40.2,589,0.136]],"spx":[[60,70,29.0,103,-0.357],[70,80,41.6,51,0.035],[80,90,41.6,40,0.035],[90,101,41.7,45,0.076]]},"span":{"gold":"Aug 2023 \u2013 Dec 2026","btc":"Dec 2022 \u2013 Dec 2026","spx":"Dec 2025 \u2013 Dec 2026"},"v3":{"btc":[44.5,128,0.341,"Jul 2021 \u2013 Dec 2026"],"gold":[47.7,88,0.44,"Aug 2023 \u2013 Dec 2026"]}};
+  const CAL = {"quick":{"gold":[[40,50,43.1,7219,0.015],[50,60,47.3,5855,0.147],[60,70,47.3,4118,0.147],[70,75,47.3,1342,0.147],[75,80,49.9,697,0.246],[80,90,49.9,971,0.246],[90,101,49.9,305,0.262]],"btc":[[40,50,41.1,7396,-0.025],[50,60,41.1,7267,-0.025],[60,70,42.5,6165,-0.007],[70,75,42.5,2797,0.013],[75,80,42.5,2171,0.013],[80,90,42.5,3338,0.019],[90,101,42.5,2925,0.019]],"spx":[[40,50,37.7,2214,-0.279],[50,60,37.7,1669,-0.279],[60,70,37.7,1177,-0.271],[70,75,37.7,458,-0.237],[75,80,37.7,295,-0.184],[80,90,42.3,414,-0.184],[90,101,43.2,269,-0.093]]},"tp15":{"gold":[[60,70,37.9,454,0.025],[70,80,42.7,280,0.187],[80,90,42.7,188,0.187],[90,101,44.4,120,0.256]],"btc":[[60,70,30.7,314,-0.183],[70,80,33.8,319,-0.076],[80,90,35.5,309,-0.009],[90,101,40.2,589,0.136]],"spx":[[60,70,29.0,103,-0.357],[70,80,41.6,51,0.035],[80,90,41.6,40,0.035],[90,101,41.7,45,0.076]]},"span":{"gold":"Aug 2023 \u2013 Dec 2026","btc":"Dec 2022 \u2013 Dec 2026","spx":"Dec 2025 \u2013 Dec 2026"},"v3":{"btc":[44.5,128,0.341,"Jul 2021 \u2013 Dec 2026"],"gold":[47.7,88,0.44,"Aug 2023 \u2013 Dec 2026"]}};
   function winChance(brain, market, score) {
     const rows = CAL[brain] && CAL[brain][market];
     if (!rows || !fin(score)) return null;
@@ -237,7 +237,8 @@
       else if (v.qConf < thr) reason = `Leaning ${lean} · score ${Math.round(v.qConf)}, needs ${thr}`;
       else if ((v.qRaw > 0 && v.rsi >= 78) || (v.qRaw < 0 && v.rsi <= 22)) reason = 'Too stretched · don’t chase';
       else reason = 'Candle didn’t confirm';
-      const a = v.atr14, slMult = 3, tpR = 2;        // tested: stop 3 ATR, target 2R, close after 8 h (was 1.2 ATR / 1.5R)
+      // tested (Dec 2026): stop 3 ATR, target 4R, stop ladder like TP 4H, close after 24 h
+      const a = v.atr14, slMult = 3, tpR = 4, ladder = [[1.5, 0.5], [2.5, 1.5], [3.5, 2.5]];
       // How long the same verdict has held: count back over closed candles with the same answer
       const dirAt = (i) => (F[i] ? (F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0) : null);
       let s = k;
@@ -249,7 +250,8 @@
         edge: d ? x.c + d * 0.25 * a : N, bail: d ? x.c - d * 0.5 * a : N,
         tp: d ? x.c + d * slMult * a * tpR : N, sl: d ? x.c - d * slMult * a : N,
         tpPct: slMult * a * tpR / x.c * 100, slPct: slMult * a / x.c * 100,
-        candleEnd: C[k].t + 1800, holdH: 8, f: v,
+        candleEnd: C[k].t + 1800, holdH: 24, f: v,
+        steps: d ? ladder.map(([tr, lk]) => ({ trig: tr, lock: lk, trigP: x.c + d * tr * slMult * a, lockP: x.c + d * lk * slMult * a })) : [],
       };
     }
 

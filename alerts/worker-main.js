@@ -84,7 +84,8 @@ async function check(market, env, force) {
     msgs.push(`⚡ <b>QUICK ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  score ${Math.round(q.conf)} (${q.grade})\n` + wcl +
       `Best entry: ${buy ? 'up to' : 'down to'} <b>${fmt(q.edge)}</b>  · valid until the next candle closes\n` +
       `Target: +${q.tpPct.toFixed(2)}% (${fmt(q.tp)})\n` +
-      `Stop: −${q.slPct.toFixed(2)}% (${fmt(q.sl)})\nIf neither is hit, close after ${q.holdH} hours.` + sizeLine(m, env, q.ref * scale, q.sl * scale) + tag);
+      `Stop: −${q.slPct.toFixed(2)}% (${fmt(q.sl)})\n` +
+      `Stop ladder: ${q.steps.map((s) => `at ${fmt(s.trigP)} → stop ${fmt(s.lockP)}`).join(' · ')}\nIf nothing is hit, close after ${q.holdH} hours.` + sizeLine(m, env, q.ref * scale, q.sl * scale) + tag);
   }
 
   const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} (score ${Math.round(q.conf)}${q.wc ? ', ' + q.wc.p.toFixed(0) + '% win chance' : ''}) · ` +
