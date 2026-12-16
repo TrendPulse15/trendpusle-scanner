@@ -55,6 +55,10 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
 .tabs button{padding:12px 8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;font-size:14px;color:var(--mute);min-height:46px}
 .tabs button.on{color:var(--ink);border-color:rgba(34,211,238,.55);box-shadow:0 0 0 1px rgba(34,211,238,.25),0 0 22px rgba(34,211,238,.12)}
+.news{margin-top:10px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:13px;line-height:1.45;color:var(--mute)}
+.news:empty{display:none}.news b{color:var(--ink)}.news .nl{display:block;font-size:12px;margin-top:2px}
+.news.soon{border-color:rgba(255,201,74,.45);background:rgba(255,201,74,.07)}.news.soon b{color:var(--gold)}
+.news.on{border-color:rgba(255,77,109,.6);background:rgba(255,77,109,.10);color:var(--ink)}.news.on b{color:var(--bear)}
 .install{display:none;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px dashed rgba(34,211,238,.45);font-size:13px;color:var(--mute)}
 .install.show{display:block}
 </style>
@@ -66,6 +70,7 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
   <div><div class="lab" id="pxName">Kraken gold · XAU/USD</div><div class="px num" id="px">—</div></div>
   <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">offline</span></div>
 </section>
+<div class="news" id="news"></div>
 <div class="install" id="install">Install on your iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>.</div>
 <nav class="tabs" id="tabs"><button data-t="quick" class="on">⚡ Quick</button><button data-t="tp15">◎ TP 15</button><button data-t="v3">◆ TP 4H</button></nav>
 

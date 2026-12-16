@@ -112,6 +112,19 @@
     const mult = isGold ? (goldShut ? 0.6 : lon && ny ? 1.05 : lon || ny ? 1.0 : 0.85) : (cryptoWk ? 0.85 : lon || ny ? 1.0 : 0.95);
     return { name, mult, wkd };
   }
+  // ───── US news calendar: official BLS (CPI, jobs report) and Federal Reserve (rate decision) schedules ─────
+  // Release times in minutes since 1970 (UTC): CPI and jobs report at 8:30 am New York time, Fed decisions at 2:00 pm.
+  // Tested Dec 2026: skipping new 15m signals from 1 h before to 1 h after a release never hurt any brain or market
+  // on unseen months, and the skipped signals lost on BTC and S&P (Fed days worst). Calendar runs to Jan 2028.
+  const NEWS_T = [27387060,27399690,27408330,27440010,27448650,27457560,27480270,27496110,27528120,27530670,27537870,27570990,27581070,27588600,27621390,27628590,27649080,27661710,27668910,27702030,27717870,27729720,27752430,27761070,27790200,27792750,27801450,27833130,27848970,27850740,27883530,27892170,27921300,27923850,27939690,27974250,27979950,27991800,28014510,28021710,28052280,28054830,28062030,28095150,28110990,28112760,28145550,28152750,28173240,28185870,28194510,28226190,28243470,28253880,28276590,28285230,28314360,28316910,28332810,28367370,28373130,28374900,28407690,28416330,28445460,28448010,28463850,28498410,28504110,28515960,28538670,28545870,28576440,28578990,28596270,28629390,28636590,28636920,28669710,28678350,28707480,28710030,28727310,28760430,28767630,28778040,28800750,28809390,28841070,28850100,28858410,28891530,28898730,28909140,28941930,28949130,28969620,28982250,28989450,29022570,29029710,29040120,29062830,29071470,29103150,29110680,29118990,29153550,29160750,29171160,29192430,29209710,29231640,29234190,29250030,29284590,29293230,29302200,29355150,29362680,29394090,29423220,29431530,29434410,29466090,29471850,29493780,29513610,29516490,29546730,29553870,29564280,29586990,29597070,29624760,29637390,29643150,29677710,29684910,29695320,29716590,29733870,29755800,29768430,29775630,29808750,29818830,29826360,29849070,29866350,29886840,29899530,29905290,29939850,29947380,29948490,29990250,29997450,30017940,30030570,30039210,30070890,30078090,30088440,30111150,30126990,30148920,30161550,30168750,30201870,30209400,30210510,30242190,30259470,30279960,30292590,30299790,30332910,30348750,30350520,30383310,30391950,30423630,30430890,30441300,30464010,30474090,30542100].map((m) => m * 60);
+  const NEWS_K = 'fjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjcfjcjfcjcfjcfjcjcfjcjfcjcfjcfjcjcfcfjfjcjcfjcjcfjcfjcjcfjcfjcjcfjcfjcjfcjcfjcjcfjcfjcjfcjcfjcjcfjcjcfjcf';
+  const NEWS_NAME = { c: 'US inflation (CPI)', j: 'US jobs report', f: 'Fed rate decision' };
+  const NEWS_PRE = 3600, NEWS_POST = 3600;
+  function newsIdx(t) { let lo = 0, hi = NEWS_T.length; while (lo < hi) { const m = (lo + hi) >> 1; if (NEWS_T[m] < t - NEWS_POST) lo = m + 1; else hi = m; } return lo; }
+  const newsEv = (i) => (i < NEWS_T.length ? { t: NEWS_T[i], kind: NEWS_K[i], name: NEWS_NAME[NEWS_K[i]], from: NEWS_T[i] - NEWS_PRE, to: NEWS_T[i] + NEWS_POST } : null);
+  function newsAt(t) { const i = newsIdx(t); return i < NEWS_T.length && NEWS_T[i] - NEWS_PRE <= t ? newsEv(i) : null; }   // pause covering time t
+  const nextNews = (t) => newsEv(newsIdx(t));                                    // the current or next release
+  const newsCalEnd = NEWS_T[NEWS_T.length - 1];
   const grade = (c) => c >= 75 ? 'A' : c >= 55 ? 'B' : c >= 35 ? 'C' : 'D';
 
   // ───── Win chance: how often past signals with the same score actually won (after fees) ─────
@@ -201,8 +214,9 @@
       const qConf = Math.min(100, Math.abs(qRaw) * q);
       const spike = rng > 3 * (fin(atr14[i - 1]) ? atr14[i - 1] : atr14[i]);
       const wkdBlock = ss.wkd;                       // weekends lost money in testing on every market
-      const buyOK = qRaw > 0 && qConf >= thr && x.c > x.o && r14[i] < 78 && !spike && !wkdBlock;
-      const sellOK = qRaw < 0 && qConf >= thr && x.c < x.o && r14[i] > 22 && !spike && !wkdBlock;
+      const news = newsAt(t + 900);                  // candle closes inside a US news pause
+      const buyOK = qRaw > 0 && qConf >= thr && x.c > x.o && r14[i] < 78 && !spike && !wkdBlock && !news;
+      const sellOK = qRaw < 0 && qConf >= thr && x.c < x.o && r14[i] > 22 && !spike && !wkdBlock && !news;
 
       // Trend Pulse 15 confidence (weights: 1H ST 15, 4H 10, EMA 12, RSI 10, MACD 10, VWAP 8, breakout 10, candle 10, dollar 8 on gold)
       const lo = Math.max(0, i - 10);
@@ -217,14 +231,15 @@
       const confUp = Math.min(100, Math.max(0, tRaw * q)), confDn = Math.min(100, Math.max(0, -tRaw * q));
 
       F.push({ t, vH1, vH4, vHTF, vFlow, vRsi, vMacd, vVwap, vCdl: vCdlQ, vDxy, eurChg: eurChg[i], rsi: r14[i], hist: hs, e9: e9[i], e21: e21[i],
-        vwap: vwap[i], adx: adx14[i], volR: vr, sess: ss, qRaw, qConf, spike, wkdBlock, buyOK, sellOK,
+        vwap: vwap[i], adx: adx14[i], volR: vr, sess: ss, qRaw, qConf, spike, wkdBlock, news, buyOK, sellOK,
         stUp, stDn, hh, ll, atr10: a10, atr14: atr14[i], confUp, confDn,
         longCond: stUp && x.c > hh, shortCond: stDn && x.c < ll,
-        // tested filter (Dec 2026 research): only confidence 60%+ and no weekends
-        tpLong: stUp && x.c > hh && confUp >= 60 && !ss.wkd, tpShort: stDn && x.c < ll && confDn >= 60 && !ss.wkd });
+        // tested filters (Dec 2026 research): only confidence 60%+, no weekends, no US news pause
+        tpLong: stUp && x.c > hh && confUp >= 60 && !ss.wkd && !news, tpShort: stDn && x.c < ll && confDn >= 60 && !ss.wkd && !news });
     }
 
-    return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim() };
+    return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim(),
+      news: { now: newsAt(now), next: nextNews(now), calEnd: newsCalEnd } };
 
     // ───── Quick scanner: verdict on the last closed candle ─────
     function quickVerdict() {
@@ -233,6 +248,7 @@
       const lean = v.qRaw >= 0 ? 'BUY' : 'SELL';
       let reason;
       if (d !== 0) reason = 'Confirmed on the last closed candle';
+      else if (v.news) reason = `News pause · ${v.news.name} · no new signals 1 h before to 1 h after`;
       else if (v.spike) reason = 'Spike candle · sit this one out';
       else if (v.wkdBlock) reason = isGold ? 'Weekend · the gold market is closed' : 'Weekend · the US stock market is closed';
       else if (v.qConf < thr) reason = `Leaning ${lean} · score ${Math.round(v.qConf)}, needs ${thr}`;
@@ -246,7 +262,7 @@
       while (s - 1 >= 0 && dirAt(s - 1) === d) s--;
       return {
         wc: winChance('quick', market, v.qConf), streakN: k - s + 1, streakSince: C[s].t + 900, streakAtLeast: s === 0 || F[s - 1] === null,
-        d, conf: v.qConf, grade: grade(v.qConf), lean, reason, thr,
+        d, conf: v.qConf, grade: grade(v.qConf), lean, reason, thr, news: v.news,
         ref: x.c, atr: a,
         edge: d ? x.c + d * 0.25 * a : N, bail: d ? x.c - d * 0.5 * a : N,
         tp: d ? x.c + d * slMult * a * tpR : N, sl: d ? x.c - d * slMult * a : N,
@@ -407,7 +423,7 @@
     };
   }
 
-  const api = { analyze, analyzeV3, winChance, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
+  const api = { analyze, analyzeV3, winChance, newsAt, nextNews, newsCalEnd, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TPEngine = api;
 })(typeof self !== 'undefined' ? self : this);
 
@@ -421,6 +437,8 @@
 //   QUICK_MIN  (optional) lowest Quick confidence that alerts, default 75. Use 101 to turn Quick alerts off.
 //   MARKETS    (optional) default "gold,btc". All three: "gold,btc,spx"
 //   RISK_USD   (optional) $ you risk per trade, used for the size in each alert. Default 20.
+//   NEWS_ALERTS (optional) "off" stops the heads-up message before US news (CPI, jobs report, Fed).
+// New 15m signals pause from 1 h before to 1 h after US news (tested: it never hurt); TP 4H keeps running.
 
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
@@ -506,6 +524,17 @@ async function check(market, env, force) {
   return { msgs, status };
 }
 
+// Heads-up before US news. Sent by the first market's run only, when the pause starts within the next 15 minutes,
+// so it goes out once per release. Times are relative because the worker doesn't know your time zone.
+function newsHeadsUp(now) {
+  const e = TPE.nextNews(now);
+  if (!e || !(e.from > now && e.from <= now + 900)) return null;
+  const mins = Math.round((e.t - now) / 300) * 5;
+  return `📅 <b>US news in about ${mins} min: ${e.name}</b>\n⏸ No new 15m signals from 1 h before until 1 h after it (TP 4H alerts keep running).\n` +
+    `If you're in a trade, prices can jump through stops when it comes out.`;
+}
+const utcText = (t) => new Date(t * 1000).toUTCString().replace(':00 GMT', ' UTC').replace(/^(\w+), 0?/, '$1 ');
+
 // Trend Pulse 4H (v3.1): alert on anything that happened in the 15 minutes before this run
 async function checkV3(market, env, force) {
   const m = MARKET[market];
@@ -570,6 +599,8 @@ export default {
     const market = Object.keys(MARKET).find((k) => MARKET[k].min === first);
     if (!market || !env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
     ctx.waitUntil((async () => {
+      const heads = market === marketsFor(env)[0] && String(env.NEWS_ALERTS || '').toLowerCase() !== 'off' ? newsHeadsUp(Math.floor(Date.now() / 1000)) : null;
+      if (heads) await tg(env, env.CHAT_ID, heads);
       const { msgs } = await check(market, env, false);
       for (const text of msgs) await tg(env, env.CHAT_ID, text);
     })());
@@ -599,6 +630,8 @@ export default {
           if (mk === 'gold' || mk === 'btc') lines.push((await checkV3(mk, env, true)).status);
         } catch (e) { lines.push(`<b>${MARKET[mk].label}</b>: couldn't reach Kraken (${String(e.message || e).replace(/[<>&]/g, '')})`); }
       }
+      const nx = TPE.nextNews(Math.floor(Date.now() / 1000));
+      if (nx) lines.push(`📅 Next US news: <b>${nx.name}</b> · ${utcText(nx.t)} · new 15m signals pause 1 h before to 1 h after`);
       await tg(env, env.CHAT_ID, `🔔 <b>Test alert</b> · TrendPulse is watching:\n${lines.join('\n')}`);
       return page('<p>📨 Sent! Check Telegram.</p>');
     }

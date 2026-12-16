@@ -9,6 +9,8 @@
 //   QUICK_MIN  (optional) lowest Quick confidence that alerts, default 75. Use 101 to turn Quick alerts off.
 //   MARKETS    (optional) default "gold,btc". All three: "gold,btc,spx"
 //   RISK_USD   (optional) $ you risk per trade, used for the size in each alert. Default 20.
+//   NEWS_ALERTS (optional) "off" stops the heads-up message before US news (CPI, jobs report, Fed).
+// New 15m signals pause from 1 h before to 1 h after US news (tested: it never hurt); TP 4H keeps running.
 
 const TPE = globalThis.TPEngine;
 const APP_URL = 'https://trendpulse15.github.io/trendpusle-scanner/';
@@ -94,6 +96,17 @@ async function check(market, env, force) {
   return { msgs, status };
 }
 
+// Heads-up before US news. Sent by the first market's run only, when the pause starts within the next 15 minutes,
+// so it goes out once per release. Times are relative because the worker doesn't know your time zone.
+function newsHeadsUp(now) {
+  const e = TPE.nextNews(now);
+  if (!e || !(e.from > now && e.from <= now + 900)) return null;
+  const mins = Math.round((e.t - now) / 300) * 5;
+  return `📅 <b>US news in about ${mins} min: ${e.name}</b>\n⏸ No new 15m signals from 1 h before until 1 h after it (TP 4H alerts keep running).\n` +
+    `If you're in a trade, prices can jump through stops when it comes out.`;
+}
+const utcText = (t) => new Date(t * 1000).toUTCString().replace(':00 GMT', ' UTC').replace(/^(\w+), 0?/, '$1 ');
+
 // Trend Pulse 4H (v3.1): alert on anything that happened in the 15 minutes before this run
 async function checkV3(market, env, force) {
   const m = MARKET[market];
@@ -158,6 +171,8 @@ export default {
     const market = Object.keys(MARKET).find((k) => MARKET[k].min === first);
     if (!market || !env.BOT_TOKEN || !env.CHAT_ID || !marketsFor(env).includes(market)) return;
     ctx.waitUntil((async () => {
+      const heads = market === marketsFor(env)[0] && String(env.NEWS_ALERTS || '').toLowerCase() !== 'off' ? newsHeadsUp(Math.floor(Date.now() / 1000)) : null;
+      if (heads) await tg(env, env.CHAT_ID, heads);
       const { msgs } = await check(market, env, false);
       for (const text of msgs) await tg(env, env.CHAT_ID, text);
     })());
@@ -187,6 +202,8 @@ export default {
           if (mk === 'gold' || mk === 'btc') lines.push((await checkV3(mk, env, true)).status);
         } catch (e) { lines.push(`<b>${MARKET[mk].label}</b>: couldn't reach Kraken (${String(e.message || e).replace(/[<>&]/g, '')})`); }
       }
+      const nx = TPE.nextNews(Math.floor(Date.now() / 1000));
+      if (nx) lines.push(`📅 Next US news: <b>${nx.name}</b> · ${utcText(nx.t)} · new 15m signals pause 1 h before to 1 h after`);
       await tg(env, env.CHAT_ID, `🔔 <b>Test alert</b> · TrendPulse is watching:\n${lines.join('\n')}`);
       return page('<p>📨 Sent! Check Telegram.</p>');
     }

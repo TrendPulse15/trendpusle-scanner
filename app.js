@@ -48,6 +48,30 @@
     const h = Math.floor(m / 60);
     return h < 24 ? h + ' h ' + String(m % 60).padStart(2, '0') + ' min' : Math.floor(h / 24) + ' d ' + (h % 24) + ' h';
   };
+  // US news pause: the current or next release whose pause hasn't ended (signals resume at the candle after the window)
+  const newsEv = (now) => (TPEngine.nextNews ? TPEngine.nextNews(now - 900) : null);
+  const newsBack = (e) => e.to + 900;
+  const pauseNow = (now) => { const e = newsEv(now); return e && now >= e.from && now < newsBack(e) ? e : null; };
+  const dayName = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  function newsBar(now) {
+    const el = $('#news'); if (!el) return;
+    const e = newsEv(now);
+    if (!e) { el.className = 'news'; el.innerHTML = '📅 The news calendar has run out · ask Claude for an update'; return; }
+    const today = new Date(e.t * 1000).toDateString() === new Date(now * 1000).toDateString();
+    const when = (today ? 'today ' : dayName(e.t) + ' · ') + hhmm(e.t);
+    let cls = 'news', html;
+    if (now >= e.from) {
+      cls = 'news on';
+      html = `<b>⏸️ NEWS PAUSE</b> · ${e.name} ${now < e.t ? `at ${hhmm(e.t)} (in ${dur(e.t - now)})` : `came out at ${hhmm(e.t)}`}` +
+        `<span class="nl">No new 15m signals until ${hhmm(newsBack(e))} · ${dur(newsBack(e) - now)} left. Prices can jump through stops around the release. TP 4H is not paused.</span>`;
+    } else if (e.from - now < 12 * 3600) {
+      cls = 'news soon';
+      html = `<b>📅 ${e.name}</b> ${when} (in ${dur(e.t - now)})` +
+        `<span class="nl">New 15m signals pause from ${hhmm(e.from)} to ${hhmm(newsBack(e))}.</span>`;
+    } else html = `📅 Next US news: <b>${e.name}</b> · ${when} (in ${dur(e.t - now)})`;
+    if (el.className !== cls) el.className = cls;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
   const COL = { up: 'var(--bull)', dn: 'var(--bear)', mu: 'var(--mute)', au: 'var(--gold)', cy: 'var(--cyan)' };
   const HEX = { up: '#00E68A', dn: '#FF4D6D', mu: '#8892A6', au: '#FFC94A', cy: '#22D3EE' };
 
@@ -199,10 +223,12 @@
       ['Strength (ADX)', `<b class="${adxC}">●</b>`, v.adx.toFixed(0) + (v.adx < 15 ? ' choppy' : v.adx < 25 ? ' normal' : ' trending')],
       ['Volume', `<b class="${volC}">●</b>`, fin(v.volR) ? v.volR.toFixed(1) + '× avg' : 'n/a'],
       ['Session', `<b class="cy">●</b>`, v.sess.name],
+      ['US news', `<b class="${v.news ? 'dn' : 'up'}">●</b>`, v.news ? 'pause' : 'clear'],
     ];
+    const reason = q.news ? `News pause · ${q.news.name} at ${hhmm(q.news.t)} · new signals back at ${hhmm(newsBack(q.news))}` : q.reason;
     out.innerHTML =
       `<div class="card verdict">${q.wc ? ring(q.wc.p, HEX[k], false, 'win chance') : ring(q.conf, HEX.mu, false, 'score')}<div><div class="vword" style="color:${COL[k]}">${word}</div>` +
-      `<div class="vsub">${q.reason}</div><span class="chip" style="color:${COL[k]}">SCORE ${Math.round(q.conf)} · GRADE ${q.grade} · ${S.mode.toUpperCase()}</span>` +
+      `<div class="vsub">${reason}</div><span class="chip" style="color:${COL[k]}">SCORE ${Math.round(q.conf)} · GRADE ${q.grade} · ${S.mode.toUpperCase()}</span>` +
       `<div class="wcline">${wcText(q.wc, d === 0, 'quick')}</div>` +
       `<div class="since num" id="qSince"></div></div></div>` +
       `<div class="card rows"><div class="row"><span class="k">Best entry</span><span class="v" id="qEntry"></span></div>` +
@@ -227,10 +253,11 @@
     const k = t.dir === 1 ? 'up' : t.dir === -1 ? 'dn' : 'mu';
     let html = '';
     if (t.state === 'waiting') {
+      const pz = pauseNow(Date.now() / 1000);
       const lk = t.trendUp ? 'up' : t.trendDn ? 'dn' : 'mu';
       const trig = t.trendUp ? `<span class="up">BUY</span> if a 15m candle closes above (and confidence 60%+)` : t.trendDn ? `<span class="dn">SELL</span> if a 15m candle closes below (and confidence 60%+)` : 'No 1H trend yet';
       const lvl = t.trendUp ? t.trigHigh : t.trendDn ? t.trigLow : NaN;
-      html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">No trade open · watching for a breakout</div><div class="since num" id="tSince"></div></div>${t.wcLean ? ring(t.wcLean.p, HEX[lk], true) : ring(t.lean, HEX.mu, true)}</div></div>` +
+      html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">${pz ? `No trade open · news pause until ${hhmm(newsBack(pz))}` : 'No trade open · watching for a breakout'}</div><div class="since num" id="tSince"></div></div>${t.wcLean ? ring(t.wcLean.p, HEX[lk], true) : ring(t.lean, HEX.mu, true)}</div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${trig}</span><span class="v num">${fmt(disp(lvl))}</span></div>` +
         `<div class="row"><span class="k">1H trend</span><span class="v ${lk}">${t.trendUp ? '▲ Up' : t.trendDn ? '▼ Down' : '—'}</span></div>` +
         `<div class="row"><span class="k">4H trend</span><span class="v ${t.h4 > 0 ? 'up' : t.h4 < 0 ? 'dn' : 'mu'}">${t.h4 > 0 ? '▲ Up' : t.h4 < 0 ? '▼ Down' : 'Mixed'}</span></div>` +
@@ -260,7 +287,7 @@
       `<div class="rows" style="margin-top:8px"><div class="row"><span class="k">Confidence 60%+</span><span class="v">${wr(t.hiW, hiT)} win · ${hiT} trades</span></div>` +
       `<div class="row"><span class="k">Confidence under 60%</span><span class="v">${wr(t.loW, loT)} win · ${loT} trades</span></div>` +
       (t.last ? `<div class="row"><span class="k">Last finished trade</span><span class="v ${t.last.win ? 'up' : 'dn'}">${t.last.win ? '✓ TP' : '✕ SL'} · ${t.last.pct >= 0 ? '+' : '−'}${Math.abs(t.last.pct).toFixed(2)}%</span></div>` : '') +
-      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side). Rules: stop 3 ATR, target 2R, confidence 60%+, no weekends.</div>` +
+      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side). Rules: stop 3 ATR, target 2R, confidence 60%+, no weekends, no new signals 1 h either side of US news.</div>` +
       `<div class="edge ${MK[S.market].edge ? 'ok' : 'no'}">${MK[S.market].tpTest}</div></div>`;
     out.innerHTML = html;
     drawTPChart();
@@ -351,6 +378,7 @@
     const fresh = fin(S.live) && Date.now() - S.liveAt < 15000;
     $('#dot').className = 'dot' + (fresh ? ' on' : '');
     $('#liveTxt').textContent = fresh ? 'live' : S.res ? 'last scan' : 'offline';
+    newsBar(Date.now() / 1000);
     if (!S.res) return;
     const now = Date.now() / 1000, r = S.res, px = pxE();
     const candleEnd = r.C[r.f].t + 900;
