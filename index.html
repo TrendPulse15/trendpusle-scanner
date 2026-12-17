@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>TrendPulse</title>
 <meta name="description" content="TrendPulse scanner: tap Scan for a BUY, SELL or WAIT reading with a confidence score on Kraken gold and bitcoin, plus Trend Pulse 15 breakout signals.">
-<meta name="theme-color" content="#070A12">
+<meta name="theme-color" content="#0B0614">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,14 +15,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#070A12;--panel:#0E1422;--panel2:#121A2B;--line:#1C2538;--ink:#E8ECF4;--mute:#8892A6;--bull:#00E68A;--bear:#FF4D6D;--gold:#FFC94A;--cyan:#22D3EE;--dark:#05070D;
 --ui:"Sora",system-ui,-apple-system,"Segoe UI",sans-serif;--num:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui);overflow-x:clip}
 body{min-height:100dvh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
-background:radial-gradient(60% 40% at 50% 0%,rgba(34,211,238,.10),transparent 70%),radial-gradient(50% 35% at 100% 60%,rgba(0,230,138,.06),transparent 70%),var(--bg)}
+background:radial-gradient(60% 40% at 50% 0%,rgba(201,184,255,.10),transparent 70%),radial-gradient(50% 35% at 100% 60%,rgba(124,245,200,.06),transparent 70%),var(--bg)}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .num{font-family:var(--num);font-variant-numeric:tabular-nums}
@@ -37,14 +37,14 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 <style>
 .top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 14px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em;font-size:18px}
-.brand img{width:34px;height:34px;border-radius:9px;box-shadow:0 0 18px rgba(34,211,238,.35)}
+.brand img{width:34px;height:34px;border-radius:9px;box-shadow:0 0 18px rgba(201,184,255,.35)}
 .brand small{display:block;font-weight:600;font-size:11px;color:var(--mute);letter-spacing:0}
 .mkts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:12px}
 .mkts button{min-height:42px;border-radius:10px;font-weight:800;font-size:13px;color:var(--mute);white-space:nowrap}
-.mkts button.on{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(34,211,238,.45),0 0 16px rgba(34,211,238,.12)}
+.mkts button.on{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(201,184,255,.45),0 0 16px rgba(201,184,255,.12)}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px}
 .seg button{padding:8px 14px;border-radius:9px;font-weight:700;font-size:13px;color:var(--mute);min-height:38px}
-.seg button.on{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(34,211,238,.35)}
+.seg button.on{background:var(--panel2);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(201,184,255,.35)}
 .price{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(180deg,var(--panel),rgba(14,20,34,.6))}
 .price .lab{font-size:12px;color:var(--mute)}
 .price .px{font-size:30px;font-weight:700;line-height:1.1;letter-spacing:-.01em}
@@ -54,13 +54,13 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 @keyframes blink{50%{opacity:.35}}
 .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:14px 0}
 .tabs button{padding:12px 2px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;font-size:13px;color:var(--mute);min-height:46px;white-space:nowrap}
-.tabs button.on{color:var(--ink);border-color:rgba(34,211,238,.55);box-shadow:0 0 0 1px rgba(34,211,238,.25),0 0 22px rgba(34,211,238,.12)}
+.tabs button.on{color:var(--ink);border-color:rgba(201,184,255,.55);box-shadow:0 0 0 1px rgba(201,184,255,.25),0 0 22px rgba(201,184,255,.12)}
 .news{margin-top:10px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-size:13px;line-height:1.45;color:var(--mute)}
 .news:empty{display:none}.news b{color:var(--ink)}.news .nl{display:block;font-size:12px;margin-top:2px}
-.news.soon{border-color:rgba(255,201,74,.45);background:rgba(255,201,74,.07)}.news.soon b{color:var(--gold)}
-.news.on{border-color:rgba(255,77,109,.6);background:rgba(255,77,109,.10);color:var(--ink)}.news.on b{color:var(--bear)}
+.news.soon{border-color:rgba(255,180,138,.45);background:rgba(255,180,138,.07)}.news.soon b{color:var(--gold)}
+.news.on{border-color:rgba(255,143,163,.6);background:rgba(255,143,163,.10);color:var(--ink)}.news.on b{color:var(--bear)}
 .wrow{display:flex;align-items:center;gap:10px}
-.nbox{display:grid;gap:10px;margin-top:6px;padding:14px;border-radius:14px;border:1px solid rgba(34,211,238,.35);background:rgba(34,211,238,.05)}
+.nbox{display:grid;gap:10px;margin-top:6px;padding:14px;border-radius:14px;border:1px solid rgba(201,184,255,.35);background:rgba(201,184,255,.05)}
 .ntitle{font-weight:800;font-size:15px}.nrow{display:flex;gap:8px;flex-wrap:wrap}.nrow .rbtn{flex:1;padding:0 12px}.wrow .rbtn{flex:none;padding:0 16px}.wmsg{font-size:12px;line-height:1.4}
 .helpbtn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--cyan);font:800 18px var(--ui);flex:none}
 .topbtns{display:flex;gap:8px;flex:none}#calcBtn{font-size:17px;color:var(--ink)}
@@ -70,7 +70,7 @@ button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .cunit{flex:none;display:flex}.cunit button{padding:0 12px;min-height:46px}.c2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cres{display:grid;gap:8px}.cbox{padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--panel2)}
 .cbox .big{font:800 24px var(--num)}.cbox .sub{font-size:12px;color:var(--mute);margin-top:2px}
-.cbox.win{border-color:rgba(0,230,138,.45);background:rgba(0,230,138,.07)}.cbox.loss{border-color:rgba(255,77,109,.5);background:rgba(255,77,109,.08)}
+.cbox.win{border-color:rgba(124,245,200,.45);background:rgba(124,245,200,.07)}.cbox.loss{border-color:rgba(255,143,163,.5);background:rgba(255,143,163,.08)}
 .cnote{font-size:12px;color:var(--mute);line-height:1.5}
 .hlist{display:grid;gap:6px;margin-top:10px}
 .hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--panel2);font-size:14px}
@@ -88,33 +88,39 @@ footer a{color:var(--cyan)}
 @keyframes tpRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes tpPop{0%{opacity:0;transform:scale(.55)}70%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
 @keyframes tpRing{from{stroke-dasharray:0 400}}
-@keyframes tpGlow{0%{box-shadow:0 0 0 0 rgba(34,211,238,.55)}100%{box-shadow:0 0 0 14px rgba(34,211,238,0)}}
+@keyframes tpGlow{0%{box-shadow:0 0 0 0 rgba(201,184,255,.55)}100%{box-shadow:0 0 0 14px rgba(201,184,255,0)}}
 .reveal>*{animation:tpRise .5s cubic-bezier(.2,.8,.2,1) both}
 .reveal>*:nth-child(2){animation-delay:.08s}.reveal>*:nth-child(3){animation-delay:.16s}.reveal>*:nth-child(4){animation-delay:.24s}.reveal>*:nth-child(n+5){animation-delay:.3s}
 .reveal .vword,.reveal .sword{display:inline-block;animation:tpPop .65s cubic-bezier(.2,.9,.3,1.3) .15s both}
 .reveal .ring svg circle+circle{animation:tpRing 1s cubic-bezier(.2,.8,.2,1) .1s both}
 .reveal .verdict,.reveal .status{animation:tpRise .5s cubic-bezier(.2,.8,.2,1) both,tpGlow 1.2s ease-out .35s}
 @media (prefers-reduced-motion:reduce){.reveal *,.reveal>*,.sheet-in{animation:none!important}}
-.install{display:none;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px dashed rgba(34,211,238,.45);font-size:13px;color:var(--mute)}
+.install{display:none;margin-top:12px;padding:10px 14px;border-radius:12px;border:1px dashed rgba(201,184,255,.45);font-size:13px;color:var(--mute)}
 .install.show{display:block}
 </style>
 <header class="top">
-  <div class="brand"><img src="icon-192.png" alt=""><div>TRENDPULSE<small>scanner · 15m</small></div></div>
-  <div class="topbtns"><button class="helpbtn" id="calcBtn" aria-label="Trade calculator">🧮</button><button class="helpbtn" id="helpBtn" aria-label="How to read this">?</button></div>
+  <div class="hello"><div class="hdate" id="hDate">TrendPulse</div><h1 class="hgreet" id="hGreet">Hello, trader</h1></div>
+  <div class="topbtns"><button class="helpbtn" id="calcBtn" aria-label="Trade calculator"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/></svg></button><button class="helpbtn" id="helpBtn" aria-label="How to read this">?</button></div>
 </header>
-<div class="mkts" id="mkt"><button data-m="gold" class="on">GOLD</button><button data-m="btc">BTC</button><button data-m="spx">S&amp;P 500</button></div>
+<div class="mkts" id="mkt"><button data-m="gold" class="on">Gold</button><button data-m="btc">BTC</button><button data-m="spx">S&amp;P 500</button></div>
 <section class="price">
   <div><div class="lab" id="pxName">Kraken gold · XAU/USD</div><div class="px num" id="px">—</div></div>
   <div class="live"><span class="dot" id="dot"></span><span id="liveTxt">offline</span></div>
 </section>
 <div class="news" id="news"></div>
 <div class="install" id="install">Install on your iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>.</div>
-<nav class="tabs" id="tabs"><button data-t="quick" class="on">⚡ Quick</button><button data-t="tp15">◎ TP 15</button><button data-t="v3">◆ TP 4H</button><button data-t="hist">☰ History</button></nav>
+<nav class="bnav" id="tabs" aria-label="Brains">
+  <button data-t="quick" class="on"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Quick</button>
+  <button data-t="tp15"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>TP 15</button>
+  <button class="navscan" id="navScan" aria-label="Scan now"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></button>
+  <button data-t="v3"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9z"/></svg>TP 4H</button>
+  <button data-t="hist"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>History</button>
+</nav>
 
 <style>
 .scanbox{display:grid;place-items:center;padding:8px 0 18px}
 .scan{position:relative;width:176px;height:176px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:26px;letter-spacing:.14em;color:var(--ink);
-background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0 0 1px rgba(34,211,238,.35),0 0 40px rgba(34,211,238,.18),inset 0 0 30px rgba(34,211,238,.10)}
+background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0 0 1px rgba(201,184,255,.35),0 0 40px rgba(201,184,255,.18),inset 0 0 30px rgba(201,184,255,.10)}
 .scan::before{content:"";position:absolute;inset:-7px;border-radius:50%;padding:3px;background:conic-gradient(from 0deg,var(--cyan),var(--bull),transparent 55%,var(--cyan));
 -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.75;animation:spin 6s linear infinite}
 .scan.busy::before{animation-duration:.8s;opacity:1}
@@ -138,8 +144,8 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 .rbtn{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:700;font-size:13px}
 .wcline{margin-top:10px;font-size:12px;line-height:1.5;color:var(--ink)}
 .edge{margin-top:10px;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600;line-height:1.45}
-.edge.ok{background:rgba(0,230,138,.10);border:1px solid rgba(0,230,138,.45);color:var(--bull)}
-.edge.no{background:rgba(255,201,74,.10);border:1px solid rgba(255,201,74,.45);color:var(--gold)}
+.edge.ok{background:rgba(124,245,200,.10);border:1px solid rgba(124,245,200,.45);color:var(--bull)}
+.edge.no{background:rgba(255,180,138,.10);border:1px solid rgba(255,180,138,.45);color:var(--gold)}
 .chip{display:inline-block;padding:3px 9px;border-radius:999px;font:700 11px var(--ui);letter-spacing:.04em;border:1px solid currentColor;margin-top:8px}
 .rows{display:grid;gap:8px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 13px;border-radius:12px;background:var(--panel2)}
@@ -150,7 +156,7 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 .tile .k{font-size:12px;color:var(--mute)}
 .tile .v{font:700 24px var(--num);line-height:1.2}
 .tile .s{font-size:12px;color:var(--mute)}
-.stale{display:none;margin-bottom:12px;padding:11px 14px;border-radius:12px;background:rgba(255,201,74,.10);border:1px solid rgba(255,201,74,.45);color:var(--gold);font-size:13px;font-weight:600}
+.stale{display:none;margin-bottom:12px;padding:11px 14px;border-radius:12px;background:rgba(255,180,138,.10);border:1px solid rgba(255,180,138,.45);color:var(--gold);font-size:13px;font-weight:600}
 .stale.show{display:block}
 .idle{text-align:center;color:var(--mute);font-size:14px;padding:6px 10px 2px}
 </style>
@@ -158,14 +164,14 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 <section id="quick">
   <div class="scanbox"><button class="scan" id="scanBtn" aria-label="Scan now"><span>SCAN<small id="scanSub">tap for a reading</small></span></button></div>
   <div class="stale" id="qStale">A new candle has closed · tap SCAN for a fresh reading</div>
-  <div id="qOut"><p class="idle">Tap <b>SCAN</b> and the app reads Kraken's live candles, runs the TrendPulse checks and tells you <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> with a confidence score.</p></div>
+  <div id="qOut"><p class="idle">Tap the glowing button below and the app reads Kraken's live candles, runs the TrendPulse checks and tells you <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> with a confidence score.</p></div>
 </section>
 
 <style>
 .status{border-radius:18px;padding:18px 16px;margin-bottom:12px;border:1px solid var(--line);background:var(--panel)}
-.status.buy{background:linear-gradient(135deg,rgba(0,230,138,.22),rgba(0,230,138,.05));border-color:rgba(0,230,138,.6)}
-.status.sell{background:linear-gradient(135deg,rgba(255,77,109,.22),rgba(255,77,109,.05));border-color:rgba(255,77,109,.6)}
-.status.miss{background:linear-gradient(135deg,rgba(255,201,74,.20),rgba(255,201,74,.04));border-color:rgba(255,201,74,.55)}
+.status.buy{background:linear-gradient(135deg,rgba(124,245,200,.22),rgba(124,245,200,.05));border-color:rgba(124,245,200,.6)}
+.status.sell{background:linear-gradient(135deg,rgba(255,143,163,.22),rgba(255,143,163,.05));border-color:rgba(255,143,163,.6)}
+.status.miss{background:linear-gradient(135deg,rgba(255,180,138,.20),rgba(255,180,138,.04));border-color:rgba(255,180,138,.55)}
 .shead{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .sword{font-size:30px;font-weight:800;line-height:1.05}
 .ssub{font-size:13px;color:var(--mute);margin-top:6px}
@@ -175,7 +181,7 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 .track i{position:absolute;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;box-shadow:0 0 12px #fff}
 .track em{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--cyan)}
 .tlab{display:flex;justify-content:space-between;font-size:11px;color:var(--mute)}
-.rescan{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin-bottom:12px;border-radius:14px;border:1px solid rgba(34,211,238,.5);background:var(--panel);font-weight:700;color:var(--cyan)}
+.rescan{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin-bottom:12px;border-radius:14px;border:1px solid rgba(201,184,255,.5);background:var(--panel);font-weight:700;color:var(--cyan)}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .stat{background:var(--panel2);border-radius:12px;padding:10px;text-align:center}
 .stat .v{font:700 20px var(--num)}
@@ -183,12 +189,12 @@ background:radial-gradient(circle at 50% 40%,#16223A,#0A101C 70%);box-shadow:0 0
 h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
 .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
 .steps div{border-radius:10px;padding:8px;text-align:center;font-size:12px;background:var(--panel2);border:1px solid var(--line);color:var(--mute)}
-.steps div.hit{border-color:rgba(0,230,138,.6);color:var(--bull);background:rgba(0,230,138,.08)}
+.steps div.hit{border-color:rgba(124,245,200,.6);color:var(--bull);background:rgba(124,245,200,.08)}
 .steps b{display:block;font:700 14px var(--num)}
 .cond{display:grid;gap:6px}
 .cond div{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;border-radius:10px;background:var(--panel2);font-size:13px}
 .cond span:first-child{color:var(--mute)}
-.alertline{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,201,74,.12);border:1px solid rgba(255,201,74,.5);color:var(--gold);font-weight:700;font-size:14px;display:none}
+.alertline{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,180,138,.12);border:1px solid rgba(255,180,138,.5);color:var(--gold);font-weight:700;font-size:14px;display:none}
 .alertline.show{display:block}
 .rules{font-size:13px;color:var(--mute);line-height:1.6;margin:0;padding-left:18px}
 </style>
@@ -213,7 +219,7 @@ h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
 .chart canvas{display:block;width:100%;height:230px}
 .chart .cap{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 8px 6px 2px;font-size:12px;color:var(--mute)}
 .chart canvas{cursor:zoom-in}
-.cfull{flex:none;border:1px solid rgba(34,211,238,.45);background:var(--panel2);color:var(--cyan);border-radius:999px;font:700 11px var(--ui);padding:5px 10px;min-height:30px}
+.cfull{flex:none;border:1px solid rgba(201,184,255,.45);background:var(--panel2);color:var(--cyan);border-radius:999px;font:700 11px var(--ui);padding:5px 10px;min-height:30px}
 .hhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.hhead h3{margin:0}
 .fc{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left))}
 .fc[hidden]{display:none}
@@ -270,7 +276,7 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 </div>
 <div class="sheet" id="calc" hidden role="dialog" aria-modal="true" aria-labelledby="calcTitle">
 <div class="sheet-in">
-<div class="sheet-head"><h2 id="calcTitle">🧮 Trade calculator</h2><button id="calcClose" aria-label="Close">✕</button></div>
+<div class="sheet-head"><h2 id="calcTitle">Trade calculator</h2><button id="calcClose" aria-label="Close">✕</button></div>
 <div class="cgrid">
   <div class="seg cseg" id="cMk"><button data-m="gold">Gold</button><button data-m="btc">BTC</button></div>
   <div class="seg cseg" id="cDir"><button data-d="1">▲ Buy</button><button data-d="-1">▼ Sell</button></div>
@@ -287,16 +293,16 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <div class="sheet-head"><h2 id="helpTitle">How to read TrendPulse</h2><button id="helpClose" aria-label="Close">✕</button></div>
 
 <h4>The top of the screen</h4>
-<p><b>GOLD · BTC · S&amp;P 500</b> picks the market. The big number is Kraken's live price; a green dot means it's updating right now. "· futures" means signals are worked out on Kraken's real futures contract (your watcher link is set).</p>
+<p><b>Gold · BTC · S&amp;P 500</b> picks the market. The big number is Kraken's live price; a green dot means it's updating right now. "· futures" means signals are worked out on Kraken's real futures contract (your watcher link is set).</p>
 <p>The <b>news bar</b> shows the next US data release (inflation, jobs report, Fed decision) in your time. It turns <b class="au">yellow</b> when one is near and <b class="dn">red</b> during the pause: no new 15m signals from 1 hour before to 1 hour after, because prices can jump through stops.</p>
 
 <h4>What R means</h4>
 <p>R is what you risk on one trade, the distance from entry to stop. <b>+2R</b> means you made twice what you risked; <b>−1R</b> means the stop was hit. Every result in the app is after Kraken Prop fees.</p>
 
 <h4>⚡ Quick</h4>
-<p>Tap <b>SCAN</b>. You get <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> for the 15m candle that just closed.</p>
+<p>Tap the glowing button at the bottom. You get <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> for the 15m candle that just closed.</p>
 <ul>
-<li><b>The ring</b> is the win chance: how often past signals with the same score actually won on Kraken history, after fees. On WAIT it shows the score instead.</li>
+<li><b>The orb</b> shows the win chance: how often past signals with the same score actually won on Kraken history, after fees. On WAIT it shows the score instead.</li>
 <li><b>Score and grade</b> (A–D) measure how strongly the checks agree. Strict mode needs 75.</li>
 <li><b>⏱</b> shows how long the reading has held.</li>
 <li><b>Best entry</b>: NOW, WAIT for a small dip or bounce, or MISSED if price already ran. <b>Valid for</b> counts down to the next candle.</li>
@@ -336,7 +342,104 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 </div>
 
 </div>
-<script src="engine.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<script src="engine.js?v=20"></script>
+<script src="app.js?v=20"></script>
+<style>
+/* ───── Theme: deep violet night, glowing orbs, gradient pills ───── */
+:root{--bg:#0B0614;--panel:#150E24;--panel2:#1E1630;--line:#2A1F40;--ink:#F4EEFF;--mute:#B7A8D6;--bull:#7CF5C8;--bear:#FF8FA3;--gold:#FFB48A;--cyan:#C9B8FF;--dark:#07040D;
+--grad:linear-gradient(140deg,#B07CFF,#FF6FA8 55%,#FF9A4C);--card:linear-gradient(165deg,#1E1433 0%,#130C21 100%);
+--ui:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;--disp:"Sora","Manrope",system-ui,sans-serif;--num:"Sora","Manrope",system-ui,sans-serif}
+html,body{font-family:var(--ui)}
+body{background:radial-gradient(120% 45% at 85% -8%,rgba(92,40,170,.55) 0%,transparent 60%),radial-gradient(80% 35% at 0% 105%,rgba(255,111,168,.10),transparent 70%),var(--bg);background-attachment:fixed}
+.wrap{padding:8px 18px calc(118px + env(safe-area-inset-bottom))}
+button:focus-visible,a:focus-visible{outline:2px solid #FF9A4C;outline-offset:2px}
+.top{padding:14px 0 16px}
+.hdate{font-size:13px;color:var(--mute);font-weight:600}
+.hgreet{margin:2px 0 0;font:700 24px/1.15 var(--disp);letter-spacing:-.02em}
+.helpbtn{width:44px;height:44px;display:grid;place-items:center;border:1px solid #2E2244;background:#171026;color:var(--ink);font:800 17px var(--disp)}
+#helpBtn{background:var(--grad);border:0;color:#1A0B2E}
+.mkts{background:none;border:0;padding:0;gap:8px;margin-bottom:14px}
+.mkts button{min-height:42px;border-radius:999px;border:1px solid #2E2244;background:#140D22;color:var(--mute);font:700 13px var(--ui)}
+.mkts button.on{background:var(--ink);border-color:var(--ink);color:#140A24;font-weight:800;box-shadow:none}
+.seg{background:#140D22;border:1px solid #2E2244;border-radius:999px;padding:4px}
+.seg button{border-radius:999px}.seg button.on{background:var(--ink);color:#140A24;box-shadow:none}
+.price{border-radius:26px;background:var(--card);border-color:var(--line);padding:16px 18px}
+.price .px{font-family:var(--disp);font-weight:800;letter-spacing:-.03em}
+.news{border-radius:20px;padding:12px 16px}
+.card,.chart,details,.status{border-radius:28px;background:var(--card);border:1px solid var(--line)}
+.card,.status{padding:18px}
+.row,.tile,.stat,.why div,.cond div,.steps div,.hrow,.rsum{border-radius:18px;background:#1A1229;border:1px solid #251B38}
+h3{font:700 17px var(--disp);letter-spacing:-.01em;color:var(--ink)}
+.vword,.sword{font-family:var(--disp);letter-spacing:-.035em}
+.vword{font-size:46px}.sword{font-size:32px}
+.vsub{color:#CDBFEA}
+.chip{border-radius:999px;border:0;background:#2A1C42;color:var(--ink)!important;padding:6px 11px;letter-spacing:.02em}
+.since{color:#FFB48A}
+.tile .v,.stat .v,.cbox .big{font-family:var(--disp);letter-spacing:-.02em}
+.steps div.hit{background:rgba(124,245,200,.10);border-color:rgba(124,245,200,.5)}
+.verdict{grid-template-columns:auto 1fr}
+.ring.orb{width:112px;height:112px;border-radius:50%;display:grid;place-items:center;position:relative;flex:none;animation:breathe 4s ease-in-out infinite alternate}
+.ring.orb.mini{width:68px;height:68px}
+.ring.orb b{position:static;font:800 23px var(--disp);color:#fff;text-shadow:0 2px 14px rgba(20,5,40,.7);text-align:center;line-height:1.05}
+.ring.orb.mini b{font-size:15px}
+.ring.orb b small{display:block;font:700 10px var(--ui);color:rgba(255,255,255,.9);margin-top:2px}
+.orb.sell{background:radial-gradient(circle at 32% 28%,#FFE2C8 0%,#FF9A5A 22%,#E2457A 52%,#6B2BD9 88%);box-shadow:0 0 54px rgba(255,122,90,.42),inset -10px -14px 30px rgba(40,10,80,.5)}
+.orb.buy{background:radial-gradient(circle at 32% 28%,#E6FFF6 0%,#7CF5C8 24%,#4C7DFF 60%,#4A1FB8 92%);box-shadow:0 0 54px rgba(110,200,255,.4),inset -10px -14px 30px rgba(20,10,70,.5)}
+.orb.wait{background:radial-gradient(circle at 32% 28%,#EDE6FF 0%,#A48BE6 28%,#4E3B86 66%,#241A40 95%);box-shadow:0 0 36px rgba(160,130,255,.28),inset -10px -14px 30px rgba(20,10,50,.5)}
+.orb.miss{background:radial-gradient(circle at 32% 28%,#FFF1DE 0%,#FFB48A 26%,#C06A3A 64%,#4A1F3A 95%);box-shadow:0 0 40px rgba(255,180,138,.32),inset -10px -14px 30px rgba(40,10,30,.5)}
+@keyframes breathe{from{transform:scale(.95)}to{transform:scale(1.04)}}
+.status.buy{background:linear-gradient(160deg,rgba(76,125,255,.30) 0%,rgba(124,245,200,.08) 55%,#130C21 100%);border-color:rgba(124,245,200,.38)}
+.status.sell{background:linear-gradient(160deg,rgba(226,69,122,.32) 0%,rgba(255,154,76,.08) 55%,#130C21 100%);border-color:rgba(255,143,163,.42)}
+.status.miss{background:linear-gradient(160deg,rgba(255,154,76,.24) 0%,#130C21 70%);border-color:rgba(255,180,138,.42)}
+.track{height:12px;background:linear-gradient(90deg,#E2457A,#3A2D55 50%,#7CF5C8)}
+.track i{background:var(--ink);box-shadow:0 0 0 5px rgba(201,184,255,.25)}
+.track em{background:#FF9A4C}
+.alertline{background:var(--grad);border:0;color:#160A28;border-radius:20px;padding:14px 16px;font-family:var(--disp)}
+.edge{border-radius:16px}
+.edge.ok{background:rgba(124,245,200,.08);border-color:rgba(124,245,200,.4)}
+.edge.no{background:rgba(255,180,138,.08);border-color:rgba(255,180,138,.4)}
+.stale{border-radius:18px}
+.rbtn{border-radius:999px;background:#1E1630;border-color:#2E2244}
+.cfull{border-color:rgba(201,184,255,.4);color:var(--cyan);background:#1E1630}
+.chart canvas{height:220px}
+summary::after{color:#FF9A4C}
+.sw{background:#2E2244}.sw:checked{background:var(--grad)}
+.idle{padding:22px 12px;font-size:15px;line-height:1.55}
+.scanbox,.rescan{display:none!important}
+.sheet-in{background:#150E24;border-radius:30px 30px 0 0}
+.sheet-head{background:#150E24}.sheet-head h2{font-family:var(--disp);letter-spacing:-.02em}
+.sheet h4{font-family:var(--disp);color:#FFB48A}
+.cf input{border-radius:16px;font-family:var(--disp)}
+.cbox{border-radius:20px}
+.fc{background:var(--bg)}
+footer{padding-bottom:8px}
+footer a{color:var(--cyan)}
+/* bottom bar */
+.bnav{position:fixed;z-index:40;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:calc(100% - 24px);max-width:500px;height:72px;margin:0;
+border-radius:28px;background:rgba(22,14,38,.9);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid #2E2244;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center}
+.bnav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:58px;font:700 11px var(--ui);color:#8F80AE;white-space:nowrap}
+.bnav button.on{color:var(--ink);font-weight:800}
+.bnav .navscan{width:64px;height:64px;min-height:64px;justify-self:center;margin-top:-34px;border-radius:50%;border:4px solid var(--bg);background:var(--grad);color:#140A24;box-shadow:0 10px 30px rgba(255,110,140,.5)}
+.navscan:active{transform:scale(.95)}
+.navscan.busy svg{animation:beat .7s ease-in-out infinite alternate}
+@keyframes beat{from{transform:scale(.85)}to{transform:scale(1.15)}}
+/* this week + history calendar */
+.week{display:flex;align-items:flex-end;gap:8px;height:56px;margin-top:12px}
+.week i{flex:1;border-radius:9px;background:#2A1F40;min-height:6px}
+.week i.today{background:linear-gradient(180deg,#FF9A4C,#B07CFF)}
+.weekl{display:flex;gap:8px;margin-top:6px;font-size:11px;color:#8F80AE;font-weight:700}.weekl span{flex:1;text-align:center}.weekl .today{color:var(--ink)}
+.hbig{margin:4px 0 12px;font:800 28px/1.1 var(--disp);letter-spacing:-.03em}
+.hcalw,.hcalg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
+.hcalw{font-size:11px;color:#8F80AE;font-weight:700;text-align:center;margin-bottom:7px}
+.hcalg div{aspect-ratio:1;border-radius:12px;background:#2A1F42;display:flex;align-items:flex-end;justify-content:flex-end;padding:5px;font:800 10px var(--ui);color:#6E6188}
+.hcalg div.pad{background:none}
+.hcalg div.won{background:linear-gradient(140deg,#7C4DFF,#7CF5C8);color:#0B0614}
+.hcalg div.lost{background:linear-gradient(140deg,#E2457A,#FF9A4C);color:#1A0712}
+.hcalg div.open{background:linear-gradient(140deg,#4E3B86,#A48BE6);color:#0B0614}
+.hcalg div.today{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.hleg{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 14px;font-size:12px;color:var(--mute);font-weight:700}
+.hleg span{display:flex;align-items:center;gap:6px}.hleg i{width:12px;height:12px;border-radius:4px;display:inline-block}
+@media (prefers-reduced-motion:reduce){.ring.orb,.navscan.busy svg{animation:none!important}}
+</style>
 </body>
 </html>

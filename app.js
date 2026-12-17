@@ -76,7 +76,7 @@
     if (el.innerHTML !== html) el.innerHTML = html;
   }
   const COL = { up: 'var(--bull)', dn: 'var(--bear)', mu: 'var(--mute)', au: 'var(--gold)', cy: 'var(--cyan)' };
-  const HEX = { up: '#00E68A', dn: '#FF4D6D', mu: '#8892A6', au: '#FFC94A', cy: '#22D3EE' };
+  const HEX = { up: '#7CF5C8', dn: '#FF8FA3', mu: '#B7A8D6', au: '#FFB48A', cy: '#C9B8FF' };
 
   // ───── Kraken data ─────
   async function ohlc(pair, iv, ac) {
@@ -183,12 +183,11 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(); else { startLive(); tick(); } });
 
   // ───── Pieces ─────
-  function ring(conf, hex, small, label) {
-    const R = 44, L = 2 * Math.PI * R, f = Math.max(0, Math.min(100, fin(conf) ? conf : 0)) / 100;
-    return `<div class="ring${small ? ' mini' : ''}"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${R}" fill="none" stroke="#1C2538" stroke-width="8"/>` +
-      `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${hex}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(L * f).toFixed(1)} ${L.toFixed(1)}" style="filter:drop-shadow(0 0 5px ${hex})"/></svg>` +
-      `<b><span>${fin(conf) ? Math.round(conf) : 0}%${small ? '' : `<small>${label || 'confidence'}</small>`}</span></b></div>`;
+  function ring(conf, hex, small, label) {               // a glowing orb: orange-pink SELL, mint-blue BUY, violet WAIT
+    const look = hex === HEX.up ? 'buy' : hex === HEX.dn ? 'sell' : hex === HEX.au ? 'miss' : 'wait';
+    return `<div class="ring orb ${look}${small ? ' mini' : ''}"><b><span>${fin(conf) ? Math.round(conf) : 0}%${small ? '' : `<small>${label || 'confidence'}</small>`}</span></b></div>`;
   }
+
   const arrow = (v) => v > 0.15 ? '<b class="up">▲</b>' : v < -0.15 ? '<b class="dn">▼</b>' : '<b class="mu">•</b>';
   const dirW = (v) => v > 0 ? 'up' : v < 0 ? 'down' : 'flat';
   const chartBox = (id, cap, span) => `<div class="chart"><div class="cap"><span>${cap} · ${span || 'last 12 h · 15m'}</span><button class="cfull" type="button">⤢ Full chart</button></div><canvas id="${id}"></canvas></div>`;
@@ -248,6 +247,7 @@
       chartBox('qChart', d ? 'Entry, target and stop' : 'Price and pulse line') +
       `<details${store.get('whyOpen', false) ? ' open' : ''} id="whyBox"><summary>Why ${word}?</summary><div class="why">${why.map((w) => `<div><span>${w[0]}</span>${w[1]}<span class="num">${w[2]}</span></div>`).join('')}</div></details>`;
     $('#whyBox').addEventListener('toggle', (e) => store.set('whyOpen', e.target.open));
+    out.insertAdjacentHTML('beforeend', weekCard());
     drawQuickChart();
   }
 
@@ -489,15 +489,15 @@
     g.font = '500 10px "JetBrains Mono", monospace'; g.textBaseline = 'middle';
     for (let z = 0; z <= 4; z++) {                       // grid
       const p = lo + (hi - lo) * z / 4, y = Y(p);
-      g.strokeStyle = 'rgba(136,146,166,.10)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(pw, y); g.stroke();
+      g.strokeStyle = 'rgba(183,168,214,.10)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(pw, y); g.stroke();
       if (levels.some((L) => fin(L.p) && Math.abs(Y(L.p) - y) < 13)) continue;
-      g.fillStyle = 'rgba(136,146,166,.7)'; g.fillText(fmt(disp(p)), pw + 6, y);
+      g.fillStyle = 'rgba(183,168,214,.7)'; g.fillText(fmt(disp(p)), pw + 6, y);
     }
     for (const [w, a] of [[7, 0.12], [2, 0.95]]) {      // glowing pulse line (EMA 21)
       for (let i = s0 + 1; i < C.length; i++) {
         const e0 = line[i - 1], e1 = line[i];
         if (!fin(e0) || !fin(e1)) continue;
-        g.strokeStyle = (upAt(i) ? 'rgba(0,230,138,' : 'rgba(255,77,109,') + a + ')';
+        g.strokeStyle = (upAt(i) ? 'rgba(124,245,200,' : 'rgba(255,143,163,') + a + ')';
         g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(X(i - 1), Y(e0)); g.lineTo(X(i), Y(e1)); g.stroke();
       }
     }
@@ -593,15 +593,47 @@
   }
   function replayCard() {
     const head = '<div class="hhead"><h3>SIGNAL HISTORY · REPLAYED</h3><button class="cfull" type="button">⤢ On the chart</button></div>';
-    if (!S.res) return `<div class="card">${head}<p class="mu" style="font-size:13px;margin:0">Tap <b>Refresh</b> to replay the recent signals.</p></div>`;
+    if (!S.res) return `<div class="card">${head}<p class="mu" style="font-size:13px;margin:0">Tap the glowing button below to replay the recent signals.</p></div>`;
     const all = replayList(), f = S.hFilter || 'all', list = f === 'all' ? all : all.filter((x) => x.brain === f);
     const span = S.res.C.length > 60 ? Math.round((S.res.C[S.res.k].t - S.res.C[60].t) / 86400) : 0;
     const chips = [['all', 'All'], ['quick', 'Quick'], ['tp15', 'TP15'], ...(MK[S.market].v3 ? [['v3', 'TP 4H']] : [])]
       .map(([k, l]) => `<button data-h="${k}" class="${k === f ? 'on' : ''}">${l}</button>`).join('');
-    return `<div class="card">${head}<div class="seg hseg" id="hFilter">${chips}</div>` +
+    return `<div class="card">${head}<h2 class="hbig">The shape of ${new Date().toLocaleDateString('en-US', { month: 'long' })}</h2>${calCard(list)}<div class="seg hseg" id="hFilter">${chips}</div>` +
       `<div class="mu" style="font-size:12px;margin:10px 0">Every signal the rules gave on the last ${span} days of ${MK[S.market].word} candles (TP 4H: its last months), followed with the tested exits after fees. Quick uses your ${S.mode} mode and counts the first candle of each BUY/SELL run. Worked out afterwards from the candles, so it’s a replay, not proof.</div>` +
       `<div class="rsum">${sumLine(hsum(list))}</div>` +
       (list.length ? `<div class="hlist">${list.slice(0, S.histAll ? 1000 : 25).map(hrow).join('')}</div>` + (list.length > 25 && !S.histAll ? `<button class="rbtn more" id="histMore">Show all ${list.length}</button>` : '') : '') + '</div>';
+  }
+  // Calendar of this month: each day coloured by how its replayed signals ended
+  function calCard(list) {
+    const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), days = new Date(y, mo + 1, 0).getDate(), lead = (new Date(y, mo, 1).getDay() + 6) % 7;
+    const by = {};
+    for (const x of list) {
+      const d = new Date(x.t * 1000); if (d.getFullYear() !== y || d.getMonth() !== mo) continue;
+      const k = d.getDate(), b = by[k] || (by[k] = { R: 0, n: 0, open: 0 });
+      if (x.res) { b.R += x.res.R; b.n++; } else b.open++;
+    }
+    let cells = '<div class="pad"></div>'.repeat(lead);
+    for (let k = 1; k <= days; k++) {
+      const b = by[k], cls = !b ? '' : b.n ? (b.R > 0 ? 'won' : 'lost') : 'open';
+      const tip = b ? `${k}: ${b.n + b.open} signal${b.n + b.open === 1 ? '' : 's'}${b.n ? ', ' + rTxt(b.R) : ''}${b.open ? ', ' + b.open + ' open' : ''}` : `${k}: no signal`;
+      cells += `<div class="${cls}${k === now.getDate() ? ' today' : ''}" title="${tip}" aria-label="${tip}">${k}</div>`;
+    }
+    return `<div class="hcalw" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div><div class="hcalg">${cells}</div>` +
+      `<div class="hleg"><span><i style="background:linear-gradient(140deg,#7C4DFF,#7CF5C8)"></i>Won</span><span><i style="background:linear-gradient(140deg,#E2457A,#FF9A4C)"></i>Lost</span><span><i style="background:linear-gradient(140deg,#4E3B86,#A48BE6)"></i>Open</span><span><i style="background:#2A1F42"></i>No signal</span></div>`;
+  }
+  // This week on Quick: signals per day (first candle of each run), with how many won
+  function weekCard() {
+    const r = S.res; if (!r) return '';
+    const now = new Date(), mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7), cnt = [0, 0, 0, 0, 0, 0, 0];
+    let n = 0, w = 0;
+    for (const h of r.quickHist) {
+      const d = new Date(h.t * 1000), i = Math.floor((d - mon) / 86400000); if (i < 0 || i > 6) continue;
+      cnt[i]++; n++; if (h.res && h.res.R > 0) w++;
+    }
+    const mx = Math.max(1, ...cnt), ti = (now.getDay() + 6) % 7, names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><h3 style="margin:0">This week</h3><span class="mu" style="font-size:12px">${n} signal${n === 1 ? '' : 's'} · ${w} won</span></div>` +
+      `<div class="week" role="img" aria-label="Quick signals per day this week: ${cnt.map((c, i) => names[i] + ' ' + c).join(', ')}">${cnt.map((c, i) => `<i class="${i === ti ? 'today' : ''}" style="height:${Math.max(10, 100 * c / mx)}%"></i>`).join('')}</div>` +
+      `<div class="weekl" aria-hidden="true">${names.map((x, i) => `<span class="${i === ti ? 'today' : ''}">${x}</span>`).join('')}</div></div>`;
   }
   function renderHist() {
     $('#hOut').innerHTML = replayCard();
@@ -700,16 +732,16 @@
     const L = window.LightweightCharts;
     FC.chart = L.createChart($('#fcChart'), {
       autoSize: true,
-      layout: { background: { type: 'solid', color: '#0B1120' }, textColor: '#8892A6', fontSize: 11, attributionLogo: true },
+      layout: { background: { type: 'solid', color: '#120B1F' }, textColor: '#B7A8D6', fontSize: 11, attributionLogo: true },
       grid: { vertLines: { color: 'rgba(28,37,56,.55)' }, horzLines: { color: 'rgba(28,37,56,.55)' } },
-      rightPriceScale: { borderColor: '#1C2538', scaleMargins: { top: 0.08, bottom: 0.2 } },
-      timeScale: { borderColor: '#1C2538', timeVisible: true, secondsVisible: false, rightOffset: 4 },
+      rightPriceScale: { borderColor: '#2A1F40', scaleMargins: { top: 0.08, bottom: 0.2 } },
+      timeScale: { borderColor: '#2A1F40', timeVisible: true, secondsVisible: false, rightOffset: 4 },
       crosshair: { mode: 0 },
       handleScale: { pinch: true, mouseWheel: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
       handleScroll: { horzTouchDrag: true, vertTouchDrag: false, mouseWheel: true, pressedMouseMove: true },
       kineticScroll: { touch: true, mouse: false },
     });
-    FC.candles = FC.chart.addSeries(L.CandlestickSeries, { upColor: '#00E68A', downColor: '#FF4D6D', borderVisible: false, wickUpColor: '#00E68A', wickDownColor: '#FF4D6D',
+    FC.candles = FC.chart.addSeries(L.CandlestickSeries, { upColor: '#7CF5C8', downColor: '#FF8FA3', borderVisible: false, wickUpColor: '#7CF5C8', wickDownColor: '#FF8FA3',
       autoscaleInfoProvider: (base) => {                 // keep entry, target and stop on screen with the candles
         const r = base();
         if (r && r.priceRange && FC.lvl) { r.priceRange.minValue = Math.min(r.priceRange.minValue, FC.lvl[0]); r.priceRange.maxValue = Math.max(r.priceRange.maxValue, FC.lvl[1]); }
@@ -717,7 +749,7 @@
       } });
     FC.vol = FC.chart.addSeries(L.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
     FC.chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
-    FC.ema = FC.chart.addSeries(L.LineSeries, { color: 'rgba(34,211,238,.8)', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    FC.ema = FC.chart.addSeries(L.LineSeries, { color: 'rgba(201,184,255,.8)', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     FC.markers = L.createSeriesMarkers(FC.candles, []);
     FC.chart.subscribeCrosshairMove((p) => fcLegend(p && p.time !== undefined ? FC.byTime.get(p.time) : null));
   }
@@ -736,7 +768,7 @@
       const bt = Math.floor((x.t - 1) / tfs) * tfs;                       // the candle the signal closed on
       if (bt < first) continue;
       out.push({ time: tzShift(bt), position: x.dir === 1 ? 'belowBar' : 'aboveBar', shape: x.dir === 1 ? 'arrowUp' : 'arrowDown',
-        color: x.dir === 1 ? '#00E68A' : '#FF4D6D', text: label[x.brain] + (x.res ? ' ' + rTxt(x.res.R) : ' open') });
+        color: x.dir === 1 ? '#7CF5C8' : '#FF8FA3', text: label[x.brain] + (x.res ? ' ' + rTxt(x.res.R) : ' open') });
     }
     return out.sort((a, b) => a.time - b.time);
   }
@@ -745,15 +777,15 @@
     const r = S.res, L = [], add = (p, title, color, style) => { if (fin(p)) L.push({ price: disp(p), title, color, lineStyle: style, lineWidth: 1, axisLabelVisible: true }); };
     const tab = S.tab;
     if (tab === 'quick' && r.quick.d) {
-      const q = r.quick; add(q.ref, 'Entry', '#22D3EE', 2); add(q.tp, 'Target', '#00E68A', 0); add(q.sl, 'Stop', '#FF4D6D', 0);
-      q.steps.forEach((s, i) => add(s.trigP, `Step ${i + 1} → stop ${fmt(disp(s.lockP))}`, 'rgba(136,146,166,.8)', 1));
+      const q = r.quick; add(q.ref, 'Entry', '#C9B8FF', 2); add(q.tp, 'Target', '#7CF5C8', 0); add(q.sl, 'Stop', '#FF8FA3', 0);
+      q.steps.forEach((s, i) => add(s.trigP, `Step ${i + 1} → stop ${fmt(disp(s.lockP))}`, 'rgba(183,168,214,.8)', 1));
     } else if (tab === 'tp15') {
       const t = r.tp15;
-      if (t.dir) { add(t.entry, 'Entry', '#22D3EE', 2); add(t.tp, 'Target', '#00E68A', 0); add(t.sl, 'Stop', '#FF4D6D', 0); if (t.state === 'enter') add(t.late, 'Too late', '#FFC94A', 1); }
-      else if (t.trendUp) add(t.trigHigh, 'BUY above', '#00E68A', 1); else if (t.trendDn) add(t.trigLow, 'SELL below', '#FF4D6D', 1);
+      if (t.dir) { add(t.entry, 'Entry', '#C9B8FF', 2); add(t.tp, 'Target', '#7CF5C8', 0); add(t.sl, 'Stop', '#FF8FA3', 0); if (t.state === 'enter') add(t.late, 'Too late', '#FFB48A', 1); }
+      else if (t.trendUp) add(t.trigHigh, 'BUY above', '#7CF5C8', 1); else if (t.trendDn) add(t.trigLow, 'SELL below', '#FF8FA3', 1);
     } else if (tab === 'v3' && S.v3 && S.v3.trade && fin(S.v3.trade.e)) {
-      const c = S.v3.trade; add(c.e, 'Entry', '#22D3EE', 2); add(c.tp, 'Target 5R', '#00E68A', 0); add(c.sl, 'Stop', '#FF4D6D', 0);
-      if (fin(c.nextTrig)) add(c.nextTrig, `Next step → stop ${fmt(disp(c.nextLock))}`, 'rgba(136,146,166,.8)', 1);
+      const c = S.v3.trade; add(c.e, 'Entry', '#C9B8FF', 2); add(c.tp, 'Target 5R', '#7CF5C8', 0); add(c.sl, 'Stop', '#FF8FA3', 0);
+      if (fin(c.nextTrig)) add(c.nextTrig, `Next step → stop ${fmt(disp(c.nextLock))}`, 'rgba(183,168,214,.8)', 1);
     }
     return L;
   }
@@ -770,7 +802,7 @@
     FC.candles.applyOptions({ priceFormat: { type: 'price', precision: m.dp, minMove: Math.pow(10, -m.dp) } });
     FC.candles.setData(FC.data.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
     const vol = FC.data.some((b) => b.v > 0);
-    FC.vol.setData(vol ? FC.data.map((b) => ({ time: b.time, value: b.v, color: b.close >= b.open ? 'rgba(0,230,138,.25)' : 'rgba(255,77,109,.25)' })) : []);
+    FC.vol.setData(vol ? FC.data.map((b) => ({ time: b.time, value: b.v, color: b.close >= b.open ? 'rgba(124,245,200,.25)' : 'rgba(255,143,163,.25)' })) : []);
     const e = TPEngine.ema(FC.data.map((b) => b.close), 21);
     FC.ema.setData(FC.data.map((b, i) => (fin(e[i]) ? { time: b.time, value: e[i] } : { time: b.time })));
     FC.markers.setMarkers(fcMarks());
@@ -990,16 +1022,17 @@
     tick();
   }
   function busy(on) {
-    $('#scanBtn').classList.toggle('busy', on);
+    $('#scanBtn').classList.toggle('busy', on); $('#navScan').classList.toggle('busy', on);
+    $('#navScan').setAttribute('aria-label', on ? 'Scanning' : 'Scan now');
     $('#scanSub').textContent = on ? 'reading Kraken…' : S.res ? 'tap to scan again' : 'tap for a reading';
     $('#scanBtn2').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
     $('#scanBtn3').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
     $('#scanBtn4').textContent = on ? '⟳ Refreshing…' : '⟳ Refresh';
   }
   function idle() {
-    $('#qOut').innerHTML = `<p class="idle">Tap <b>SCAN</b> for a <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> reading on ${MK[S.market].word} with a confidence score.</p>`;
-    $('#tOut').innerHTML = `<p class="idle">Tap <b>Scan now</b> to replay Trend Pulse 15 on the latest ${MK[S.market].word} candles.</p>`;
-    $('#vOut').innerHTML = MK[S.market].v3 ? `<p class="idle">Tap <b>Scan now</b> for Trend Pulse 4H (v3.1) on ${MK[S.market].word}: 4-hour trend signals with the stop ladder that tested best on years of Kraken data.</p>` : v3Unavailable();
+    $('#qOut').innerHTML = `<p class="idle">Tap the glowing button below for a <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> reading on ${MK[S.market].word} with a confidence score.</p>`;
+    $('#tOut').innerHTML = `<p class="idle">Tap the glowing button below to replay Trend Pulse 15 on the latest ${MK[S.market].word} candles.</p>`;
+    $('#vOut').innerHTML = MK[S.market].v3 ? `<p class="idle">Tap the glowing button below for Trend Pulse 4H (v3.1) on ${MK[S.market].word}: 4-hour trend signals with the stop ladder that tested best on years of Kraken data.</p>` : v3Unavailable();
   }
 
   $('#scanBtn').addEventListener('click', scan);
@@ -1012,8 +1045,15 @@
     S.res = null; S.raw = null; S.v3 = null; S.c1d = null; S.live = NaN; S.scale = 1; S.scaleFixed = false; S.err = '';
     idle(); render(); startLive(); scan();
   });
+  $('#navScan').addEventListener('click', scan);
+  function greet() {
+    const d = new Date(), h = d.getHours();
+    $('#hGreet').textContent = (h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Evening') + ', trader';
+    $('#hDate').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+  }
+  greet(); setInterval(greet, 60000);
   $('#tabs').addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b || !b.dataset.t) return;
     S.tab = b.dataset.t; store.set('tab', S.tab); render();
   });
   $('#mode').addEventListener('click', (e) => {
