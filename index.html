@@ -112,7 +112,7 @@ footer a{color:var(--cyan)}
 <nav class="bnav" id="tabs" aria-label="Brains">
   <button data-t="quick" class="on"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Quick</button>
   <button data-t="tp15"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>TP 15</button>
-  <button class="navscan" id="navScan" aria-label="Scan now"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></button>
+  <button class="navscan" id="navScan" aria-label="Scan now"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4" pathLength="100"/></svg></button>
   <button data-t="brk"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg>Breakout</button>
   <button data-t="v3"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9z"/></svg>TP 4H</button>
 </nav>
@@ -259,6 +259,7 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
       <div class="seg" id="mode"><button data-v="Quick" class="on">Quick 40%</button><button data-v="Balanced">Balanced 55%</button><button data-v="Strict">Strict 75% · best</button></div></div>
     <label>Auto-scan every time a 15m candle closes (while the app is open)<input type="checkbox" class="sw" id="auto"></label>
     <label>Sound when a new BUY or SELL appears (iPhone: silent mode off)<input type="checkbox" class="sw" id="sound"></label>
+    <label>Fun effects: glows, bursts and animations<input type="checkbox" class="sw" id="fxOn"></label>
     <div class="fields" style="grid-template-columns:1fr"><label>Watcher link · makes signals use Kraken’s real futures prices (real gold instead of PAXG). Paste your Cloudflare Worker’s address.
       <input id="watch" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://name.your-account.workers.dev"></label></div>
     <div class="wrow"><button class="rbtn" id="watchSave">Save &amp; test</button><span id="watchMsg" class="wmsg mu">Not set · using Kraken spot prices (PAXG for gold)</span></div>
@@ -344,6 +345,9 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <h4>🕒 History</h4>
 <p>Tap the clock at the top. Every signal the rules gave on the recent candles (TP 4H: its last months), with ✓ or ✕ and the result in R after fees. Filter by brain at the top. It's worked out afterwards from the candles, so it's a replay, not proof.</p>
 
+<h4>✨ Effects</h4>
+<p>A BUY or SELL orb sends out waves; tap any orb and it wobbles and throws sparks. A brand-new signal makes the screen edges glow in its colour, and live trades have a light running round their card. The scan button breathes, spins faster while it reads Kraken and pops when it's done. The price flashes green or red as it ticks. Turn it all off in Settings → Fun effects (it's also off when your phone asks for reduced motion).</p>
+
 <h4>Colours and labels</h4>
 <p><b class="up">Green</b> = up / win, <b class="dn">red</b> = down / loss, <b class="au">yellow</b> = careful. A green box under a signal means that setting made money on months of data it was never tuned on; a yellow "practice only" box means it didn't beat the fees.</p>
 
@@ -359,8 +363,8 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 </div>
 
 </div>
-<script src="engine.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="engine.js?v=23"></script>
+<script src="app.js?v=23"></script>
 <style>
 /* ───── Theme: deep violet night, glowing orbs, gradient pills ───── */
 :root{--bg:#0B0614;--panel:#150E24;--panel2:#1E1630;--line:#2A1F40;--ink:#F4EEFF;--mute:#B7A8D6;--bull:#7CF5C8;--bear:#FF8FA3;--gold:#FFB48A;--cyan:#C9B8FF;--dark:#07040D;
@@ -468,6 +472,94 @@ border-radius:28px;background:rgba(22,14,38,.9);-webkit-backdrop-filter:blur(16p
 .hleg{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 14px;font-size:12px;color:var(--mute);font-weight:700}
 .hleg span{display:flex;align-items:center;gap:6px}.hleg i{width:12px;height:12px;border-radius:4px;display:inline-block}
 @media (prefers-reduced-motion:reduce){.ring.orb,.navscan.busy svg{animation:none!important}}
+</style>
+<style>
+/* ───── Play: tactile taps, sliding pills, a living scan button and signals that celebrate (Dec 2026) ─────
+   Everything moving sits under body.fx, which the app sets unless "Fun effects" is off or the phone asks for reduced motion. */
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.mkts{position:relative}
+.mk-ind,.nav-ind{display:none}
+.fx button{transition:transform .2s cubic-bezier(.3,1.6,.5,1),background-color .3s,color .3s,box-shadow .3s}
+.fx button:active{transform:scale(.93)}
+.fx .mkts button,.fx .seg button,.fx .rescan,.fx .helpbtn,.fx .bnav button:not(.navscan),.fx .cfull,.fx .rbtn{position:relative;overflow:hidden}
+.rip{position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(255,255,255,.42),rgba(255,255,255,0) 68%);transform:translate(-50%,-50%) scale(0);animation:rip .62s ease-out forwards}
+@keyframes rip{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+
+/* market pills: one white pill that glides to your pick */
+.fx .mk-ind{display:block;position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--ink);box-shadow:0 6px 24px rgba(244,238,255,.22);pointer-events:none;
+  transition:transform .5s cubic-bezier(.3,1.35,.5,1),width .5s cubic-bezier(.3,1.35,.5,1)}
+.fx .mkts.slide button{z-index:1;background:transparent}
+.fx .mkts.slide button.on{background:transparent;color:#140A24;border-color:transparent}
+
+/* bottom bar: a glowing dash slides under the open tab, and its icon hops */
+.fx .nav-ind{display:block;position:absolute;left:0;bottom:7px;width:24px;height:4px;border-radius:4px;background:var(--grad);box-shadow:0 0 14px rgba(255,120,160,.85);pointer-events:none;
+  transition:transform .55s cubic-bezier(.3,1.5,.5,1),opacity .3s}
+.fx .bnav button.on svg{animation:hop .55s cubic-bezier(.3,1.8,.5,1)}
+@keyframes hop{0%{transform:translateY(0) scale(.7) rotate(-14deg)}55%{transform:translateY(-5px) scale(1.18) rotate(6deg)}100%{transform:none}}
+
+/* the scan button: breathing glow, a spinning rainbow halo, a heartbeat that redraws itself */
+.fx .bnav .navscan{position:relative;animation:scanGlow 2.8s ease-in-out infinite alternate}
+.fx .navscan::before{content:"";position:absolute;inset:-11px;border-radius:50%;padding:3px;pointer-events:none;opacity:.85;
+  background:conic-gradient(from 0deg,#B07CFF,#FF6FA8,#FF9A4C,rgba(255,154,76,0) 62%,#B07CFF);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:spin 4.5s linear infinite}
+.fx .navscan.busy::before{animation-duration:.6s;opacity:1}
+.fx .navscan svg path{stroke-dasharray:100;animation:redraw 4.2s ease-in-out infinite}
+.fx .navscan.busy svg path{stroke-dasharray:34 66;animation:trace .8s linear infinite}
+.fx .navscan.done{animation:pop .6s cubic-bezier(.3,1.8,.5,1),scanGlow 2.8s ease-in-out .6s infinite alternate}
+@keyframes scanGlow{from{box-shadow:0 8px 22px rgba(255,110,140,.35)}to{box-shadow:0 10px 40px rgba(255,110,140,.78),0 0 0 7px rgba(255,111,168,.07)}}
+@keyframes redraw{0%,72%{stroke-dashoffset:0}86%{stroke-dashoffset:-100}86.1%{stroke-dashoffset:100}100%{stroke-dashoffset:0}}
+@keyframes trace{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+@keyframes pop{0%{transform:scale(1)}35%{transform:scale(1.2)}100%{transform:scale(1)}}
+.shock{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2px solid rgba(255,150,180,.95);pointer-events:none;animation:shock .75s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes shock{from{transform:scale(.9);opacity:1}to{transform:scale(2.6);opacity:0}}
+
+/* the orb: a light that circles inside it, sonar waves on BUY and SELL, a jelly wobble when you tap it */
+.ring.orb{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fx .ring.orb b span{position:relative;z-index:1}
+.fx .ring.orb b::after{content:"";position:absolute;inset:5%;border-radius:50%;pointer-events:none;mix-blend-mode:soft-light;
+  background:conic-gradient(from 0deg,transparent 0 60%,rgba(255,255,255,.55) 72%,transparent 84%);animation:spin 4.5s linear infinite}
+.fx .ring.orb.wait b::after{animation-duration:10s;opacity:.7}
+.fx .ring.orb.buy{--wave:rgba(124,245,200,.75)}.fx .ring.orb.sell{--wave:rgba(255,150,170,.8)}
+.fx .ring.orb.buy::before,.fx .ring.orb.buy::after,.fx .ring.orb.sell::before,.fx .ring.orb.sell::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  border:2px solid var(--wave);box-shadow:0 0 18px var(--wave);animation:sonar 2.6s cubic-bezier(.2,.6,.3,1) infinite}
+.fx .ring.orb.buy::after,.fx .ring.orb.sell::after{animation-delay:1.3s}
+@keyframes sonar{0%{transform:scale(1);opacity:.85}100%{transform:scale(1.8);opacity:0}}
+.fx .ring.orb.jelly{animation:jelly .72s cubic-bezier(.3,1.4,.5,1)}
+@keyframes jelly{0%{transform:scale(1)}22%{transform:scale(1.2,.84)}45%{transform:scale(.88,1.14)}68%{transform:scale(1.07,.95)}100%{transform:scale(1)}}
+
+/* BUY / SELL words breathe light; live trades get a comet running round their edge */
+.fx .verdict.sig .vword,.fx .status.buy .sword,.fx .status.sell .sword{animation:wordGlow 2.4s ease-in-out infinite}
+.fx .reveal .verdict.sig .vword,.fx .reveal .status.buy .sword,.fx .reveal .status.sell .sword{animation:tpPop .65s cubic-bezier(.2,.9,.3,1.3) .15s both,wordGlow 2.4s ease-in-out .8s infinite}
+@keyframes wordGlow{0%,100%{text-shadow:0 0 0 rgba(0,0,0,0)}50%{text-shadow:0 0 24px currentColor}}
+.fx .status.buy,.fx .status.sell{position:relative}
+.fx .status.buy{--edge:#7CF5C8}.fx .status.sell{--edge:#FF8FA3}
+.fx .status.buy::before,.fx .status.sell::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2px;pointer-events:none;
+  background:conic-gradient(from var(--a),transparent 0 72%,var(--edge) 88%,transparent 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:edge 3.2s linear infinite}
+@keyframes edge{to{--a:360deg}}
+.fx .status[data-fresh]{animation:fresh 1.5s ease-in-out infinite}
+.fx .status.buy[data-fresh]{--glow:rgba(124,245,200,.42)}.fx .status.sell[data-fresh]{--glow:rgba(255,143,163,.45)}
+@keyframes fresh{0%,100%{box-shadow:0 0 0 0 rgba(0,0,0,0)}50%{box-shadow:0 0 34px 2px var(--glow)}}
+
+/* bursts, the screen glow for a new signal, price ticks */
+.fxburst{position:fixed;left:0;top:0;width:0;height:0;z-index:60;pointer-events:none}
+.fxburst i{position:absolute;left:0;top:0;border-radius:50%;box-shadow:0 0 10px var(--c);background:var(--c);transform:translate(-50%,-50%);animation:fly 1s cubic-bezier(.12,.75,.3,1) forwards}
+@keyframes fly{0%{transform:translate(-50%,-50%) scale(1.2);opacity:1}75%{opacity:.9}100%{transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(.15);opacity:0}}
+.fxburst b{position:absolute;border-radius:50%;border:3px solid var(--c);box-shadow:0 0 20px var(--c);animation:shock .85s cubic-bezier(.2,.7,.3,1) forwards}
+.fxflash{position:fixed;inset:0;z-index:55;pointer-events:none;background:radial-gradient(130% 90% at 50% 40%,rgba(0,0,0,0) 50%,var(--fc) 100%);animation:flash 1.3s ease-out forwards}
+@keyframes flash{0%{opacity:0}14%{opacity:1}100%{opacity:0}}
+.fx #px.tu{animation:tickUp .7s ease-out}.fx #px.td{animation:tickDn .7s ease-out}
+@keyframes tickUp{0%{color:var(--bull);text-shadow:0 0 18px rgba(124,245,200,.8)}100%{color:inherit;text-shadow:none}}
+@keyframes tickDn{0%{color:var(--bear);text-shadow:0 0 18px rgba(255,143,163,.8)}100%{color:inherit;text-shadow:none}}
+
+/* screens: tabs glide in, the calendar and week bars pop in one by one */
+.fx .tabin{animation:tabIn .42s cubic-bezier(.2,.8,.2,1)}
+@keyframes tabIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.fx .hcalg div{animation:calIn .45s cubic-bezier(.3,1.5,.5,1) both;animation-delay:calc(var(--i,0) * 16ms)}
+@keyframes calIn{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
+.fx .week i{transform-origin:bottom;animation:grow .7s cubic-bezier(.3,1.4,.5,1) both;animation-delay:calc(var(--i,0) * 60ms)}
+@keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.fxburst,.fxflash,.rip,.shock{display:none}}
 </style>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Keeps the app's own files on the phone so it opens instantly; market data always comes fresh from Kraken.
-const CACHE = 'trendpulse-v22';
+const CACHE = 'trendpulse-v23';
 const FILES = ['./', 'index.html', 'app.js', 'engine.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'lib/lightweight-charts.js', 'badge-96.png'];
 
 self.addEventListener('install', (e) => {

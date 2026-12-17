@@ -150,7 +150,9 @@
   // ───── Live price (gold: Kraken index price via WebSocket · BTC & S&P: Kraken ticker every 5 s) ─────
   let ws = null, wsTimer = 0, pollTimer = 0;
   function onLive(p) {
+    const prev = S.live;
     S.live = p; S.liveAt = Date.now();
+    if (fin(prev) && p !== prev && !calm()) { const el = $('#px'); el.classList.remove('tu', 'td'); void el.offsetWidth; el.classList.add(p > prev ? 'tu' : 'td'); }
     if (S.res && !S.scaleFixed) { S.scale = p / S.res.C[S.res.f].c; S.scaleFixed = true; render(); return; }
     tick();
   }
@@ -234,7 +236,7 @@
     ];
     const reason = q.news ? `News pause · ${q.news.name} at ${hhmm(q.news.t)} · new signals back at ${hhmm(newsBack(q.news))}` : q.reason;
     out.innerHTML =
-      `<div class="card verdict">${q.wc ? ring(q.wc.p, HEX[k], false, 'win chance') : ring(q.conf, HEX.mu, false, 'score')}<div><div class="vword" style="color:${COL[k]}">${word}</div>` +
+      `<div class="card verdict${d ? ' sig' : ''}">${q.wc ? ring(q.wc.p, HEX[k], false, 'win chance') : ring(q.conf, HEX.mu, false, 'score')}<div><div class="vword" style="color:${COL[k]}">${word}</div>` +
       `<div class="vsub">${reason}</div><span class="chip" style="color:${COL[k]}">SCORE ${Math.round(q.conf)} · GRADE ${q.grade} · ${S.mode.toUpperCase()}</span>` +
       (d ? (v.vH4 === d && (d === 1 ? v.stUp : v.stDn)
         ? `<span class="chip agree">✓ 4H and 15m trends agree</span>`
@@ -282,7 +284,7 @@
       const cls = enter ? (t.dir === 1 ? 'buy' : 'sell') : 'miss';
       const word = enter ? (t.dir === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : '✕ MISSED';
       const sub = enter ? 'Entry window open' : `Don't enter · ${t.missReason || 'trade still running'}`;
-      html += `<div class="status ${cls}"><div class="shead"><div><div class="sword" style="color:${enter ? COL[k] : COL.au}">${word}</div><div class="ssub" id="tSub">${sub}</div><div class="since num" id="tSince"></div></div>${ring(t.wcTrade ? t.wcTrade.p : t.conf, HEX[enter ? k : 'au'], true)}</div>` +
+      html += `<div class="status ${cls}"${enter ? ' data-fresh' : ''}><div class="shead"><div><div class="sword" style="color:${enter ? COL[k] : COL.au}">${word}</div><div class="ssub" id="tSub">${sub}</div><div class="since num" id="tSince"></div></div>${ring(t.wcTrade ? t.wcTrade.p : t.conf, HEX[enter ? k : 'au'], true)}</div>` +
         `<div class="track"><em style="left:50%"></em><i id="tDot" style="left:50%"></i></div><div class="tlab"><span>STOP</span><span>entry</span><span>TARGET</span></div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${t.dir === 1 ? 'Buy' : 'Sell'} at</span><span class="v num">${fmt(disp(t.entry))}</span></div>` +
         `<div class="row"><span class="k">Take profit</span><span class="v num up">${fmt(disp(t.tp))} · +${t.tpPct.toFixed(2)}%</span></div>` +
@@ -333,7 +335,7 @@
       const t = b.open, d = t.dir, k = d === 1 ? 'up' : 'dn', fresh = t.i === r.k && Date.now() / 1000 < r.C[r.k].t + 1800;
       const pc = (p) => (Math.abs(p - t.e) / t.e * 100).toFixed(2) + '%';
       const hasTp = fin(t.tp);
-      html += `<div class="status ${d === 1 ? 'buy' : 'sell'}"><div class="shead"><div><div class="sword" style="color:${COL[k]}">${fresh ? (d === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : (d === 1 ? '▲ LONG RUNNING' : '▼ SHORT RUNNING')}</div>` +
+      html += `<div class="status ${d === 1 ? 'buy' : 'sell'}"${fresh ? ' data-fresh' : ''}><div class="shead"><div><div class="sword" style="color:${COL[k]}">${fresh ? (d === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : (d === 1 ? '▲ LONG RUNNING' : '▼ SHORT RUNNING')}</div>` +
         `<div class="ssub">${fresh ? `Signal on the candle that just closed · enter within <span class="num" id="bCount-${key}"></span>` : `Since ${dayName(t.t)} · ${hhmm(t.t)} · if you're not in, wait for the next signal`}</div></div>` +
         `<div style="text-align:right;flex:none"><div class="num" id="bNowR-${key}" style="font-size:24px;font-weight:700"></div><div class="mu" style="font-size:11px">profit now</div></div></div>` +
         (hasTp ? `<div class="track"><em style="left:${(100 / (b.tpR + 1)).toFixed(1)}%"></em><i id="bDot-${key}" style="left:0%"></i></div><div class="tlab"><span>STOP −1R</span><span>entry</span><span>TARGET +${b.tpR}R</span></div>` : '') +
@@ -726,7 +728,7 @@
     for (let k = 1; k <= days; k++) {
       const b = by[k], cls = !b ? '' : b.n ? (b.R > 0 ? 'won' : 'lost') : 'open';
       const tip = b ? `${k}: ${b.n + b.open} signal${b.n + b.open === 1 ? '' : 's'}${b.n ? ', ' + rTxt(b.R) : ''}${b.open ? ', ' + b.open + ' open' : ''}` : `${k}: no signal`;
-      cells += `<div class="${cls}${k === now.getDate() ? ' today' : ''}" title="${tip}" aria-label="${tip}">${k}</div>`;
+      cells += `<div class="${cls}${k === now.getDate() ? ' today' : ''}" style="--i:${k + lead}" title="${tip}" aria-label="${tip}">${k}</div>`;
     }
     return `<div class="hcalw" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div><div class="hcalg">${cells}</div>` +
       `<div class="hleg"><span><i style="background:linear-gradient(140deg,#7C4DFF,#7CF5C8)"></i>Won</span><span><i style="background:linear-gradient(140deg,#E2457A,#FF9A4C)"></i>Lost</span><span><i style="background:linear-gradient(140deg,#4E3B86,#A48BE6)"></i>Open</span><span><i style="background:#2A1F42"></i>No signal</span></div>`;
@@ -742,7 +744,7 @@
     }
     const mx = Math.max(1, ...cnt), ti = (now.getDay() + 6) % 7, names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><h3 style="margin:0">This week</h3><span class="mu" style="font-size:12px">${n} signal${n === 1 ? '' : 's'} · ${w} won</span></div>` +
-      `<div class="week" role="img" aria-label="Quick signals per day this week: ${cnt.map((c, i) => names[i] + ' ' + c).join(', ')}">${cnt.map((c, i) => `<i class="${i === ti ? 'today' : ''}" style="height:${Math.max(10, 100 * c / mx)}%"></i>`).join('')}</div>` +
+      `<div class="week" role="img" aria-label="Quick signals per day this week: ${cnt.map((c, i) => names[i] + ' ' + c).join(', ')}">${cnt.map((c, i) => `<i class="${i === ti ? 'today' : ''}" style="--i:${i};height:${Math.max(10, 100 * c / mx)}%"></i>`).join('')}</div>` +
       `<div class="weekl" aria-hidden="true">${names.map((x, i) => `<span class="${i === ti ? 'today' : ''}">${x}</span>`).join('')}</div></div>`;
   }
   function renderHist() {
@@ -784,6 +786,90 @@
     if (!fresh.length) return;
     S.heard = S.heard.concat(fresh.map(([k]) => k)).slice(-60); store.set('heard', S.heard);
     if (S.sound) chime(fresh[0][1]);
+    flash(fresh[0][1]);
+    const vis = { quick: '#qOut', tp15: '#tOut', brk: '#bOut', v3: '#vOut' }[S.tab];
+    if (vis) setTimeout(() => celebrate($(vis), true), 250);
+  }
+
+
+  // ───── Play: ripples, sliding pills, the scan shockwave, signal bursts (Dec 2026) ─────
+  // All of it stays off when "Fun effects" is off or the phone asks for reduced motion.
+  S.fx = store.get('fx', true);
+  const rmq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const calm = () => !S.fx || !!(rmq && rmq.matches);
+  function fxApply() { document.body.classList.toggle('fx', !calm()); slidePills(); }
+  if (rmq && rmq.addEventListener) rmq.addEventListener('change', fxApply);
+  function buzz(ms) { if (!calm() && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) { /* not allowed */ } }
+  const SIG_COL = { buy: ['#7CF5C8', '#4C7DFF', '#E6FFF6', '#B07CFF'], sell: ['#FF8FA3', '#FF9A5A', '#FFE2C8', '#B07CFF'], wait: ['#C9B8FF', '#FF6FA8', '#FF9A4C', '#7CF5C8'] };
+  function burst(el, kind, n) {                           // sparks flying out of an element, plus a shock ring
+    if (calm() || !el || !el.isConnected) return;
+    const r = el.getBoundingClientRect(); if (!r.width) return;
+    const cols = SIG_COL[kind] || SIG_COL.wait, box = document.createElement('div'), w = r.width;
+    box.className = 'fxburst'; box.style.transform = `translate(${r.left + w / 2}px,${r.top + r.height / 2}px)`;
+    for (let i = 0; i < (n || 22); i++) {
+      const a = Math.random() * Math.PI * 2, d = w * 0.6 + Math.random() * w * 0.8, z = 4 + Math.random() * 6, sp = document.createElement('i');
+      sp.style.cssText = `--c:${cols[i % cols.length]};--dx:${(Math.cos(a) * d).toFixed(1)}px;--dy:${(Math.sin(a) * d).toFixed(1)}px;width:${z.toFixed(1)}px;height:${z.toFixed(1)}px;animation-duration:${650 + Math.random() * 550 | 0}ms;animation-delay:${Math.random() * 90 | 0}ms`;
+      box.appendChild(sp);
+    }
+    const ring = document.createElement('b'), rs = Math.min(w, r.height);
+    ring.style.cssText = `--c:${cols[0]};width:${rs}px;height:${rs}px;left:${-rs / 2}px;top:${-rs / 2}px`;
+    box.appendChild(ring); document.body.appendChild(box); setTimeout(() => box.remove(), 1500);
+  }
+  function flash(dir) {                                   // the screen edges glow in the signal's colour
+    if (calm()) return;
+    const f = document.createElement('div'); f.className = 'fxflash';
+    f.style.setProperty('--fc', dir === -1 ? 'rgba(255,120,150,.42)' : 'rgba(124,245,200,.38)');
+    document.body.appendChild(f); setTimeout(() => f.remove(), 1400);
+  }
+  function celebrate(root, big) {                         // after a scan: the signal orb (or a fresh BUY/SELL card) bursts
+    if (calm() || !root) return;
+    const orb = root.querySelector('.ring.orb.buy, .ring.orb.sell');
+    const fresh = root.querySelector('.status[data-fresh] .sword');
+    const el = orb || fresh; if (!el) return;
+    const kind = orb ? (orb.classList.contains('buy') ? 'buy' : 'sell') : (fresh.closest('.status').classList.contains('buy') ? 'buy' : 'sell');
+    setTimeout(() => burst(el, kind, big ? 30 : 18), 420);
+  }
+  function slidePills(snap) {                             // the white market pill and the bottom-bar dash glide to the pick
+    const mk = $('#mkt'), on = mk && mk.querySelector('button.on');
+    if (mk && on) {
+      let ind = mk.querySelector('.mk-ind');
+      if (!ind) { ind = document.createElement('i'); ind.className = 'mk-ind'; ind.setAttribute('aria-hidden', 'true'); mk.prepend(ind); snap = true; }
+      if (snap === true) ind.style.transition = 'none';
+      ind.style.width = on.offsetWidth + 'px'; ind.style.transform = `translateX(${on.offsetLeft}px)`;
+      if (ind.style.transition === 'none') requestAnimationFrame(() => requestAnimationFrame(() => { ind.style.transition = ''; }));
+      mk.classList.add('slide');
+    }
+    const nav = $('#tabs'), t = nav && nav.querySelector('button.on');
+    if (nav) {
+      let ind = nav.querySelector('.nav-ind');
+      if (!ind) { ind = document.createElement('i'); ind.className = 'nav-ind'; ind.setAttribute('aria-hidden', 'true'); nav.appendChild(ind); snap = true; }
+      if (snap === true) ind.style.transition = 'none';
+      ind.style.opacity = t ? '1' : '0';
+      if (t) ind.style.transform = `translateX(${(t.offsetLeft + t.offsetWidth / 2 - 12).toFixed(1)}px)`;
+      if (ind.style.transition === 'none') requestAnimationFrame(() => requestAnimationFrame(() => { ind.style.transition = ''; }));
+    }
+  }
+  window.addEventListener('resize', () => slidePills(true));
+  // the page's styles finish loading after this script runs, so measure again once they (and the fonts) are in
+  for (const ev of ['DOMContentLoaded', 'load', 'pageshow']) window.addEventListener(ev, () => slidePills(true));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => slidePills(true));
+  document.addEventListener('pointerdown', (e) => {       // a soft ripple from where you touched
+    const b = e.target.closest('.mkts button, .seg button, .rescan, .helpbtn, .bnav button:not(.navscan), .cfull, .rbtn');
+    if (!b || calm()) return;
+    const r = b.getBoundingClientRect(), z = Math.max(r.width, r.height) * 2.2, rp = document.createElement('span');
+    rp.className = 'rip'; rp.style.cssText = `left:${e.clientX - r.left}px;top:${e.clientY - r.top}px;width:${z}px;height:${z}px`;
+    b.appendChild(rp); setTimeout(() => rp.remove(), 700);
+    if (b.closest('.bnav') || b.closest('.mkts')) buzz(6);
+  }, { passive: true });
+  document.addEventListener('click', (e) => {             // tap the orb: it wobbles and throws sparks
+    const o = e.target.closest('.ring.orb'); if (!o || calm()) return;
+    o.classList.remove('jelly'); void o.offsetWidth; o.classList.add('jelly'); setTimeout(() => o.classList.remove('jelly'), 760);
+    burst(o, o.classList.contains('buy') ? 'buy' : o.classList.contains('sell') ? 'sell' : 'wait', 14); buzz(10);
+  });
+  function scanShock() {                                  // two shock rings off the scan button
+    if (calm()) return;
+    const b = $('#navScan'); buzz(14);
+    for (const d of [0, 150]) { const sp = document.createElement('span'); sp.className = 'shock'; sp.style.animationDelay = d + 'ms'; b.appendChild(sp); setTimeout(() => sp.remove(), 950 + d); }
   }
 
   // ───── Reveal animation after a scan ─────
@@ -792,6 +878,7 @@
     const el = $(id); if (!el) return;
     el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal');
     clearTimeout(el._rv); el._rv = setTimeout(() => el.classList.remove('reveal'), 1600);
+    celebrate(el, false);
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     el.querySelectorAll('.ring b span').forEach((sp) => {                // count the ring's number up
       const m = sp.firstChild && sp.firstChild.nodeType === 3 ? sp.firstChild.nodeValue.match(/^(\d+)%$/) : null;
@@ -1128,13 +1215,21 @@
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.mode));
     $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15'; $('#brk').hidden = S.tab !== 'brk'; $('#v3').hidden = S.tab !== 'v3'; $('#hist').hidden = S.tab !== 'hist';
     $('#histBtn').classList.toggle('on', S.tab === 'hist');
-    $('#auto').checked = !!S.auto; $('#sound').checked = !!S.sound;
+    if (S._tab !== S.tab) {
+      const sec = $('#' + (S.tab === 'hist' ? 'hist' : S.tab));
+      if (S._tab && sec && !calm()) { sec.classList.remove('tabin'); void sec.offsetWidth; sec.classList.add('tabin'); setTimeout(() => sec.classList.remove('tabin'), 500); }
+      S._tab = S.tab;
+    }
+    slidePills();
+    $('#auto').checked = !!S.auto; $('#sound').checked = !!S.sound; $('#fxOn').checked = !!S.fx;
     if (S.tab === 'quick') renderQuick(); else if (S.tab === 'tp15') renderTP(); else if (S.tab === 'brk') renderBrk(); else if (S.tab === 'v3') renderV3();
     else renderHist();
     tick();
   }
   function busy(on) {
-    $('#scanBtn').classList.toggle('busy', on); $('#navScan').classList.toggle('busy', on);
+    const ns = $('#navScan'), was = ns.classList.contains('busy');
+    $('#scanBtn').classList.toggle('busy', on); ns.classList.toggle('busy', on);
+    if (was && !on && !calm()) { ns.classList.remove('done'); void ns.offsetWidth; ns.classList.add('done'); clearTimeout(ns._d); ns._d = setTimeout(() => ns.classList.remove('done'), 700); }
     $('#navScan').setAttribute('aria-label', on ? 'Scanning' : 'Scan now');
     $('#scanSub').textContent = on ? 'reading Kraken…' : S.res ? 'tap to scan again' : 'tap for a reading';
     $('#scanBtn2').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
@@ -1161,7 +1256,7 @@
     S.res = null; S.raw = null; S.v3 = null; S.c1d = null; S.live = NaN; S.scale = 1; S.scaleFixed = false; S.err = '';
     idle(); render(); startLive(); scan();
   });
-  $('#navScan').addEventListener('click', scan);
+  $('#navScan').addEventListener('click', () => { scanShock(); scan(); });
   function greet() {
     const d = new Date(), h = d.getHours();
     $('#hGreet').textContent = (h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Evening') + ', trader';
@@ -1178,6 +1273,7 @@
     if (S.raw) compute(); else render();
   });
   $('#auto').addEventListener('change', (e) => { S.auto = e.target.checked; store.set('auto', S.auto); });
+  $('#fxOn').addEventListener('change', (e) => { S.fx = e.target.checked; store.set('fx', S.fx); fxApply(); if (S.fx) burst(e.target, 'wait', 16); });
   $('#sound').addEventListener('change', (e) => { S.sound = e.target.checked; store.set('sound', S.sound); if (S.sound) { unlockAudio(); setTimeout(() => chime(1), 60); } });
 
   // ───── Watcher link: real Kraken futures prices ─────
@@ -1217,7 +1313,7 @@
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   nStart();
 
-  idle(); render(); startLive();
+  fxApply(); idle(); render(); startLive();
   if (S.fromNote) scan();                                   // opened by tapping a notification: show it straight away
   setInterval(tick, 1000);
 })();
