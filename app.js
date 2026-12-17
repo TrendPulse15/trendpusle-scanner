@@ -235,6 +235,9 @@
     out.innerHTML =
       `<div class="card verdict">${q.wc ? ring(q.wc.p, HEX[k], false, 'win chance') : ring(q.conf, HEX.mu, false, 'score')}<div><div class="vword" style="color:${COL[k]}">${word}</div>` +
       `<div class="vsub">${reason}</div><span class="chip" style="color:${COL[k]}">SCORE ${Math.round(q.conf)} · GRADE ${q.grade} · ${S.mode.toUpperCase()}</span>` +
+      (d ? (v.vH4 === d && (d === 1 ? v.stUp : v.stDn)
+        ? `<span class="chip agree">✓ 4H and 15m trends agree</span>`
+        : `<span class="chip against">Not all trends agree</span>`) : '') +
       `<div class="wcline">${wcText(q.wc, d === 0, 'quick')}</div>` +
       `<div class="since num" id="qSince"></div></div></div>` +
       `<div class="card rows"><div class="row"><span class="k">Best entry</span><span class="v" id="qEntry"></span></div>` +

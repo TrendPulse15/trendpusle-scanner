@@ -304,6 +304,7 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <ul>
 <li><b>The orb</b> shows the win chance: how often past signals with the same score actually won on Kraken history, after fees. On WAIT it shows the score instead.</li>
 <li><b>Score and grade</b> (A–D) measure how strongly the checks agree. Strict mode needs 75.</li>
+<li><b>✓ 4H and 15m trends agree</b> means the 4-hour trend and the TP15 trend point the same way as the signal. On gold, those signals averaged about +0.33R a trade on recent months the tests never saw, against about +0.13R when they didn't agree. Both kinds still made money, so it's a confidence hint, not a rule.</li>
 <li><b>⏱</b> shows how long the reading has held.</li>
 <li><b>Best entry</b>: NOW, WAIT for a small dip or bounce, or MISSED if price already ran. <b>Valid for</b> counts down to the next candle.</li>
 <li><b>Target and stop</b> are shown as % moves and prices. The <b>stop ladder</b> tells you where to move your stop as price goes your way; close the trade after 24 hours if nothing is hit.</li>
@@ -342,8 +343,8 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 </div>
 
 </div>
-<script src="engine.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="engine.js?v=21"></script>
+<script src="app.js?v=21"></script>
 <style>
 /* ───── Theme: deep violet night, glowing orbs, gradient pills ───── */
 :root{--bg:#0B0614;--panel:#150E24;--panel2:#1E1630;--line:#2A1F40;--ink:#F4EEFF;--mute:#B7A8D6;--bull:#7CF5C8;--bear:#FF8FA3;--gold:#FFB48A;--cyan:#C9B8FF;--dark:#07040D;
@@ -373,7 +374,8 @@ h3{font:700 17px var(--disp);letter-spacing:-.01em;color:var(--ink)}
 .vword,.sword{font-family:var(--disp);letter-spacing:-.035em}
 .vword{font-size:46px}.sword{font-size:32px}
 .vsub{color:#CDBFEA}
-.chip{border-radius:999px;border:0;background:#2A1C42;color:var(--ink)!important;padding:6px 11px;letter-spacing:.02em}
+.chip{border-radius:999px;border:0;background:#2A1C42;color:var(--ink)!important;padding:6px 11px;letter-spacing:.02em;margin-right:6px}
+.chip.agree{background:linear-gradient(120deg,rgba(124,77,255,.45),rgba(124,245,200,.35))}.chip.against{background:#2A1C42;color:var(--mute)!important}
 .since{color:#FFB48A}
 .tile .v,.stat .v,.cbox .big{font-family:var(--disp);letter-spacing:-.02em}
 .steps div.hit{background:rgba(124,245,200,.10);border-color:rgba(124,245,200,.5)}
