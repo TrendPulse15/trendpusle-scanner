@@ -130,7 +130,8 @@
   // ───── Win chance: how often past signals with the same score actually won (after fees) ─────
   // Built Dec 2026 from every signal on Kraken history under the current rules: [from, to, win %, signals, avg R]
   // Checked on months it wasn't built from: within about ±4 points for most bands (S&P rougher: one year of data).
-  const CAL = {"quick":{"gold":[[40,50,43.1,7219,0.015],[50,60,47.3,5855,0.147],[60,70,47.3,4118,0.147],[70,75,47.3,1342,0.147],[75,80,49.9,697,0.246],[80,90,49.9,971,0.246],[90,101,49.9,305,0.262]],"btc":[[40,50,41.1,7396,-0.025],[50,60,41.1,7267,-0.025],[60,70,42.5,6165,-0.007],[70,75,42.5,2797,0.013],[75,80,42.5,2171,0.013],[80,90,42.5,3338,0.019],[90,101,42.5,2925,0.019]],"spx":[[40,50,37.7,2214,-0.279],[50,60,37.7,1669,-0.279],[60,70,37.7,1177,-0.271],[70,75,37.7,458,-0.237],[75,80,37.7,295,-0.184],[80,90,42.3,414,-0.184],[90,101,43.2,269,-0.093]]},"tp15":{"gold":[[60,70,37.9,454,0.025],[70,80,42.7,280,0.187],[80,90,42.7,188,0.187],[90,101,44.4,120,0.256]],"btc":[[80,101,29.0,976,0.07]],"spx":[[60,70,29.0,103,-0.357],[70,80,41.6,51,0.035],[80,90,41.6,40,0.035],[90,101,41.7,45,0.076]]},"span":{"gold":"Aug 2023 \u2013 Dec 2026","btc":"Dec 2022 \u2013 Dec 2026","spx":"Dec 2025 \u2013 Dec 2026"},"v3":{"btc":[44.5,128,0.341,"Jul 2021 \u2013 Dec 2026"],"gold":[47.7,88,0.44,"Aug 2023 \u2013 Dec 2026"]}};
+  // Win-chance tables, rebuilt Dec 2026 with the 50-day trend rule on gold and BTC (S&P unchanged)
+  const CAL = {"quick":{"gold":[[40,50,44.8,4310,0.069],[50,60,48.6,3825,0.199],[60,70,48.6,2894,0.199],[70,75,48.6,952,0.199],[75,80,51.1,508,0.308],[80,90,51.1,740,0.308],[90,101,51.4,236,0.332]],"btc":[[40,50,42.2,3757,0.062],[50,60,42.4,4117,0.073],[60,70,43.6,3688,0.086],[70,75,43.6,1833,0.089],[75,80,44.2,1471,0.089],[80,90,44.4,2346,0.099],[90,101,44.4,2199,0.099]],"spx":[[40,50,37.7,2214,-0.279],[50,60,37.7,1669,-0.279],[60,70,37.7,1177,-0.271],[70,75,37.7,458,-0.237],[75,80,37.7,295,-0.184],[80,90,42.3,414,-0.184],[90,101,43.2,269,-0.093]]},"tp15":{"gold":[[60,70,39.3,298,0.066],[70,80,47.1,196,0.324],[80,90,47.1,107,0.324],[90,101,47.1,63,0.324]],"btc":[[80,101,32.7,652,0.222]],"spx":[[60,70,29.0,103,-0.357],[70,80,41.6,51,0.035],[80,90,41.6,40,0.035],[90,101,41.7,45,0.076]]},"span":{"gold":"Aug 2023 \u2013 Dec 2026","btc":"Dec 2022 \u2013 Dec 2026","spx":"Dec 2025 \u2013 Dec 2026"},"v3":{"btc":[44.5,128,0.341,"Jul 2021 \u2013 Dec 2026"],"gold":[47.7,88,0.44,"Aug 2023 \u2013 Dec 2026"]}};
   function winChance(brain, market, score) {
     const rows = CAL[brain] && CAL[brain][market];
     if (!rows || !fin(score)) return null;
@@ -173,6 +174,12 @@
     const forming = C[n - 1].t + 900 > now;
     const k = forming ? n - 2 : n - 1;           // last CLOSED candle
     const f = n - 1;                              // newest candle (forming or closed)
+
+    // 50-day trend (tested Dec 2026 on gold and BTC, 2023–2026): BUY signals only above the 50-day average of daily closes,
+    // SELL signals only below it. Gold 2026: profit factor 1.36 → 1.49; BTC 2026: 1.21 → 1.51. S&P is left as it was.
+    const TREND_ON = market === 'gold' || market === 'btc';
+    const big = trend50(C, o.c1d);
+    const agree = (i, d) => !TREND_ON || big.side[i] === d;
 
     const close = C.map((x) => x.c), vol = C.map((x) => x.v || 0);
     const atr14 = atr(C, 14), atr10 = atr(C, 10);
@@ -255,21 +262,26 @@
       F.push({ t, vH1, vH4, vHTF, vFlow, vRsi, vMacd, vVwap, vCdl: vCdlQ, vDxy, eurChg: eurChg[i], rsi: r14[i], hist: hs, e9: e9[i], e21: e21[i],
         vwap: vwap[i], adx: adx14[i], volR: vr, sess: ss, qRaw, qConf, spike, wkdBlock, news, buyOK, sellOK,
         stUp, stDn, hh, ll, atr10: a10, atr14: atr14[i], confUp, confDn,
-        longCond: stUp && x.c > hh, shortCond: stDn && x.c < ll,
-        // tested filters (Dec 2026 research): only confidence 60%+, no weekends, no US news pause
-        tpLong: stUp && x.c > hh && confUp >= TPC.minConf && !ss.wkd && !news, tpShort: stDn && x.c < ll && confDn >= TPC.minConf && !ss.wkd && !news });
+        longCond: stUp && x.c > hh, shortCond: stDn && x.c < ll, big: TREND_ON ? big.side[i] : null,
+        // tested filters (Dec 2026 research): only confidence 60%+, no weekends, no US news pause, with the 50-day trend
+        tpLong: stUp && x.c > hh && confUp >= TPC.minConf && !ss.wkd && !news && agree(i, 1),
+        tpShort: stDn && x.c < ll && confDn >= TPC.minConf && !ss.wkd && !news && agree(i, -1) });
     }
 
     return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim(), quickHist: o.lite ? [] : quickHistory(),
+      trend: { on: TREND_ON, side: TREND_ON ? big.side[f] : 0, avg: big.val[f], ok: big.ok }, brk: o.noBrk ? null : breakoutBrains(o, { C, atr14, big }),
       news: { now: newsAt(now), next: nextNews(now), calEnd: newsCalEnd } };
 
     // ───── Quick scanner: verdict on the last closed candle ─────
     function quickVerdict() {
       const v = F[k], x = C[k];
-      const d = v.buyOK ? 1 : v.sellOK ? -1 : 0;
+      const d0 = v.buyOK ? 1 : v.sellOK ? -1 : 0;
+      const d = d0 && agree(k, d0) ? d0 : 0;
       const lean = v.qRaw >= 0 ? 'BUY' : 'SELL';
       let reason;
       if (d !== 0) reason = 'Confirmed on the last closed candle';
+      else if (d0 !== 0) reason = big.side[k] === 0 ? `${d0 === 1 ? 'BUY' : 'SELL'} skipped · no 50-day trend data yet`
+        : `${d0 === 1 ? 'BUY' : 'SELL'} skipped · against the 50-day trend (${big.side[k] === 1 ? 'up: only BUYs count' : 'down: only SELLs count'})`;
       else if (v.news) reason = `News pause · ${v.news.name} · no new signals 1 h before to 1 h after`;
       else if (v.spike) reason = 'Spike candle · sit this one out';
       else if (v.wkdBlock) reason = isGold ? 'Weekend · the gold market is closed' : 'Weekend · the US stock market is closed';
@@ -279,7 +291,7 @@
       // tested (Dec 2026): stop 3 ATR, target 4R, stop ladder like TP 4H, close after 24 h
       const a = v.atr14, slMult = 3, tpR = 4, ladder = [[1.5, 0.5], [2.5, 1.5], [3.5, 2.5]];
       // How long the same verdict has held: count back over closed candles with the same answer
-      const dirAt = (i) => (F[i] ? (F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0) : null);
+      const dirAt = (i) => { if (!F[i]) return null; const r = F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0; return r && agree(i, r) ? r : 0; };
       let s = k;
       while (s - 1 >= 0 && dirAt(s - 1) === d) s--;
       return {
@@ -299,7 +311,7 @@
       const out = [], fee = isGold ? 0.02 : 0.04, dirAt = (i) => (F[i] ? (F[i].buyOK ? 1 : F[i].sellOK ? -1 : 0) : 0);
       for (let i = Math.max(60, fStart); i <= k; i++) {
         const d = dirAt(i);
-        if (!d || dirAt(i - 1) === d) continue;
+        if (!d || dirAt(i - 1) === d || !agree(i, d)) continue;        // first candle of a run, and with the 50-day trend
         let run = 1; while (i + run <= k && dirAt(i + run) === d) run++;
         const st = newTrade({ d, e: C[i].c, risk: QUICK_EXIT.slMult * F[i].atr14, tpR: QUICK_EXIT.tpR, ladder: QUICK_EXIT.ladder, maxBars: QUICK_EXIT.maxBars, fee });
         let res = null;
@@ -372,10 +384,134 @@
         trendUp: vf.stUp, trendDn: vf.stDn, trigHigh: vf.hh, trigLow: vf.ll, lean,
         wins, losses, hiW, hiL, loW, loL, sigs, netPct, last, marks, hist, days: daysCovered, fee, h4: vf.vH4,
         wcTrade: winChance('tp15', market, tConf), wcLean: winChance('tp15', market, lean),
-        since, sinceApprox, sinceAtLeast,
+        since, sinceApprox, sinceAtLeast, big: TREND_ON ? big.side[f] : null,
       };
     }
+
   }
+
+  // ───── Breakout brains (tested Dec 2026 on Kraken gold and BTC 2023–2026, with the 50-day trend) ─────
+  // Day breakout (Larry Williams): the day's first 15m close beyond today's open ± 30% of yesterday's range,
+  // stop half of yesterday's range, out at midnight UTC. 2-day breakout (Turtles): a close beyond the last
+  // 2 days' high/low. Both: Monday–Friday (UTC), no US news pause, one trade at a time.
+  function breakoutBrains(o, pre) {
+    const market = o.market, isGold = market === 'gold', now = o.now;
+    if (!(market === 'gold' || market === 'btc')) return null;
+    const C = pre ? pre.C : o.c15, n = C.length, k = C[n - 1].t + 900 > now ? n - 2 : n - 1, f = n - 1;
+    const atr14 = pre ? pre.atr14 : atr(C, 14), big = pre ? pre.big : trend50(C, o.c1d);
+    const cfg = BRK[market], fee = (isGold ? 0.02 : 0.04) / 100, nowDay = Math.floor(now / 86400);
+    const wk = (i) => { const w = new Date(C[i].t * 1000).getUTCDay(); return w >= 1 && w <= 5; };
+    const okAt = (i, d) => d !== 0 && wk(i) && !newsAt(C[i].t + 900) && big.side[i] === d;
+    function sim(sig, stopd, tpR, maxBars, exitL, exitS, flat, start) {   // same order as the backtest: stop, target, exits
+      const out = []; let busyTo = -1;
+      for (let i = start; i <= k; i++) {
+        const d = sig[i];
+        if (!d || i <= busyTo || !(stopd[i] > 0)) continue;
+        const e = C[i].c, risk = stopd[i], sl = e - d * risk, tp = tpR > 0 ? e + d * tpR * risk : N;
+        let res = null, j = i + 1;
+        for (; j <= k; j++) {
+          const x = C[j]; let px = N, why = '';
+          if (d === 1 ? x.l <= sl : x.h >= sl) { px = sl; why = 'stop'; }
+          else if (tpR > 0 && (d === 1 ? x.h >= tp : x.l <= tp)) { px = tp; why = 'target'; }
+          else if (exitL && (d === 1 ? exitL[j] : exitS[j])) { px = x.c; why = 'trend turned'; }
+          else if (flat && flat[j]) { px = x.c; why = 'day end'; }
+          else if (j - i >= maxBars) { px = x.c; why = 'time'; }
+          if (why) { res = { px, why, t: x.t + 900, R: (px - e) * d / risk - 2 * fee * e / risk }; break; }
+        }
+        busyTo = res ? j : k;
+        out.push({ i, t: C[i].t + 900, T: C[i].t, dir: d, e, sl, tp, risk, res, end: res ? res.t : NaN, maxBars });
+      }
+      return out;
+    }
+    const openOf = (tr) => { const x = tr[tr.length - 1]; return x && !x.res ? x : null; };
+    const pause = newsAt(now), weekendNow = (() => { const w = new Date(now * 1000).getUTCDay(); return w === 0 || w === 6; })();
+
+    // Day breakout
+    const dop = new Array(n).fill(N), prng = new Array(n).fill(N);
+    { let dd = null, nd = -1, op = N, ch = -Infinity, cl = Infinity, ph = N, pl = N;
+      for (let i = 0; i < n; i++) {
+        const dy = Math.floor(C[i].t / 86400);
+        if (dy !== dd) { if (dd !== null) { ph = ch; pl = cl; } dd = dy; nd++; op = C[i].o; ch = -Infinity; cl = Infinity; }
+        ch = Math.max(ch, C[i].h); cl = Math.min(cl, C[i].l); dop[i] = op; prng[i] = nd >= 2 ? ph - pl : N;   // day 1 of the window may be partial
+      } }
+    const day = { on: !!cfg.day, rec: REC[market].day };
+    if (cfg.day) {
+      const sig = new Array(n).fill(0), seen = new Set();
+      for (let i = 0; i <= k; i++) {
+        if (!fin(prng[i])) continue;
+        const raw = C[i].c > dop[i] + 0.3 * prng[i] ? 1 : C[i].c < dop[i] - 0.3 * prng[i] ? -1 : 0;
+        if (!okAt(i, raw)) continue;
+        const dy = Math.floor(C[i].t / 86400); if (seen.has(dy)) continue;
+        seen.add(dy); sig[i] = raw;
+      }
+      day.trades = sim(sig, prng.map((r) => 0.5 * r), 0, 1e9, null, null, C.map((x) => x.t % 86400 === 85500), 0);
+      day.open = openOf(day.trades);
+      day.today = day.trades.find((x) => Math.floor(x.T / 86400) === nowDay) || null;
+      const ti = Math.floor(C[f].t / 86400) === nowDay ? f : -1;
+      day.up = ti >= 0 ? dop[ti] + 0.3 * prng[ti] : N; day.dn = ti >= 0 ? dop[ti] - 0.3 * prng[ti] : N; day.open0 = ti >= 0 ? dop[ti] : N;
+      day.stopDist = ti >= 0 ? 0.5 * prng[ti] : N; day.ends = (nowDay + 1) * 86400;
+      day.state = day.open ? 'open' : day.today ? 'done' : weekendNow ? 'weekend' : !big.ok ? 'nodata' : !fin(day.up) ? 'warming' : pause ? 'news' : 'waiting';
+      day.newSig = day.trades.find((x) => x.i === k) || null;
+    }
+
+    // 2-day breakout
+    const W = 192, { hi, lo } = priorHiLo(C, W);
+    const sig2 = new Array(n).fill(0);
+    for (let i = W; i <= k; i++) { const raw = C[i].c > hi[i] ? 1 : C[i].c < lo[i] ? -1 : 0; if (okAt(i, raw)) sig2[i] = raw; }
+    const c2 = cfg.two;
+    let exL = null, exS = null;
+    if (c2.exit96) {                                   // BTC: ride it until price closes past the last day's opposite extreme
+      const d1 = priorHiLo(C, 96);
+      exL = C.map((x, j) => fin(d1.lo[j]) && x.c < d1.lo[j]); exS = C.map((x, j) => fin(d1.hi[j]) && x.c > d1.hi[j]);
+    }
+    const two = { on: true, rec: REC[market].two, stopMult: c2.stop, tpR: c2.tpR, exit96: !!c2.exit96 };
+    two.trades = sim(sig2, atr14.map((a) => c2.stop * a), c2.tpR, 768, exL, exS, null, W);
+    two.open = openOf(two.trades);
+    { let a = -Infinity, b = Infinity; for (let z = Math.max(0, k - W + 1); z <= k; z++) { a = Math.max(a, C[z].h); b = Math.min(b, C[z].l); } two.up = a; two.dn = b; }
+    if (two.open && c2.exit96) { let a = -Infinity, b = Infinity; for (let z = Math.max(0, k - 95); z <= k; z++) { a = Math.max(a, C[z].h); b = Math.min(b, C[z].l); } two.exitLvl = two.open.dir === 1 ? b : a; }
+    two.atr = atr14[k];
+    two.state = two.open ? 'open' : weekendNow ? 'weekend' : !big.ok ? 'nodata' : pause ? 'news' : 'waiting';
+    two.newSig = two.trades.find((x) => x.i === k) || null;
+    return { day, two, side: big.side[f], avg: big.val[f] };
+  }
+
+  // Highest high / lowest low of the W candles BEFORE each candle (monotonic queues: fast enough for the watcher)
+  function priorHiLo(C, W) {
+    const n = C.length, hi = new Array(n).fill(N), lo = new Array(n).fill(N), qh = [], ql = [];
+    let hh = 0, hl = 0;
+    for (let i = 0; i < n; i++) {
+      if (i >= W) {
+        while (qh[hh] < i - W) hh++;
+        while (ql[hl] < i - W) hl++;
+        hi[i] = C[qh[hh]].h; lo[i] = C[ql[hl]].l;
+      }
+      while (qh.length > hh && C[qh[qh.length - 1]].h <= C[i].h) qh.pop();
+      qh.push(i);
+      while (ql.length > hl && C[ql[ql.length - 1]].l >= C[i].l) ql.pop();
+      ql.push(i);
+    }
+    return { hi, lo };
+  }
+  // 50-day average of COMPLETED daily closes, compared with each 15m close: 1 above, −1 below, 0 = not enough days
+  function trend50(C, D) {
+    const n = C.length, side = new Array(n).fill(0), val = new Array(n).fill(N);
+    if (!D || !D.length) return { side, val, ok: false };
+    const e = ema(D.map((x) => x.c), 50);
+    let p = 0;
+    for (let i = 0; i < n; i++) {
+      const day0 = C[i].t - (C[i].t % 86400);
+      while (p < D.length && D[p].t < day0) p++;
+      const v = p > 0 ? e[p - 1] : N;
+      val[i] = v; side[i] = fin(v) ? (C[i].c > v ? 1 : C[i].c < v ? -1 : 0) : 0;
+    }
+    return { side, val, ok: fin(val[n - 1]) };
+  }
+  const BRK = { gold: { day: true, two: { stop: 5, tpR: 3 } }, btc: { day: false, two: { stop: 3, tpR: 0, exit96: true } } };
+  // Tested record with the 50-day trend, after fees (Kraken gold Aug 2023 – Dec 2026, BTC Dec 2022 – Dec 2026). pf = 2023-24 / 2025 / 2026
+  const REC = {
+    gold: { day: { n: 557, win: 46.1, avgR: 0.324, tot: 180.3, pf: [1.25, 2.41, 1.71], perDay: 0.64 }, two: { n: 280, win: 38.6, avgR: 0.395, tot: 110.5, pf: [1.14, 2.05, 1.75], perDay: 0.32 } },
+    btc: { day: { n: 661, win: 41.5, avgR: 0.093, tot: 61.2, pf: [1.34, 1.05, 1.08], perDay: 0.63 }, two: { n: 380, win: 25.0, avgR: 0.554, tot: 210.7, pf: [1.81, 1.19, 2.24], perDay: 0.36 } },
+  };
 
   // ───── Trend Pulse v3.1: 4H signals, daily trend filter, 3-step stop ladder ─────
   // Entries exactly as the TradingView v3. Changes (tested on 5.4 years of Kraken BTC and 3.3 years of gold):
@@ -462,13 +598,14 @@
     };
   }
 
-  const api = { analyze, analyzeV3, winChance, newTrade, stepTrade, QUICK_EXIT, newsAt, nextNews, newsCalEnd, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
+  const api = { analyze, analyzeV3, breakouts: (o) => breakoutBrains(o, null), winChance, newTrade, stepTrade, QUICK_EXIT, newsAt, nextNews, newsCalEnd, ema, rma, sma, rsi, atr, adx, supertrend, macdHist, session };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TPEngine = api;
 })(typeof self !== 'undefined' ? self : this);
 
 // ═══════════════ TrendPulse watcher (Cloudflare Worker) ═══════════════
 // Checks Kraken a few minutes after every 15m candle closes (needs one Cron Trigger "* * * * *"; minute 1 = gold,
-// 2 = BTC, 4 = S&P 500, 5 = Trend Pulse 4H gold, 6 = Trend Pulse 4H BTC, repeating every 15 minutes) and sends alerts: new BUY/SELL signals, TP 4H "move your stop"
+// 2 = BTC, 3 = gold breakouts, 4 = S&P 500, 5 = Trend Pulse 4H gold, 6 = Trend Pulse 4H BTC, 7 = BTC breakouts,
+// repeating every 15 minutes) and sends alerts: new BUY/SELL signals, TP 4H "move your stop"
 // steps and exits, and a heads-up before US news. Alerts go to:
 //   • your phones as notifications from the TrendPulse app (needs a KV namespace bound as TP; the app signs up), and/or
 //   • Telegram (optional: secrets BOT_TOKEN and CHAT_ID).
@@ -478,6 +615,7 @@
 //   RISK_USD   $ you risk per trade, used for the size in each alert. Default 20.
 //   NEWS_ALERTS "off" stops the heads-up before US news (CPI, jobs report, Fed).
 // New 15m signals pause from 1 h before to 1 h after US news (tested: it never hurt); TP 4H keeps running.
+// Gold and BTC 15m signals (Quick, TP15, Day breakout, 2-day breakout) only count with the 50-day trend (tested Dec 2026).
 // Prices: Kraken futures candles (gold = the real XAU/USD contract, the index price Kraken Prop uses). If Kraken
 // futures can't be reached, it falls back to Kraken spot (PAXG for gold). It also passes those futures candles to
 // the app at /k/... (browsers aren't allowed to read them from Kraken directly).
@@ -507,13 +645,13 @@ async function futOhlc(sym, iv, bars, tick) {
   if (!j.candles || !j.candles.length) throw new Error('Kraken futures sent no candles');
   return j.candles.map((x) => ({ t: x.time / 1000, o: +x.open, h: +x.high, l: +x.low, c: +x.close, v: +x.volume || 0 }));
 }
-// list = [[interval, bars, wantVolume?], ...] → { src: 'futures' | 'spot', c: [candles per interval] }
+// list = [[interval, bars, wantVolume? (true, or how many of the newest bars need volume)], ...] → { src: 'futures' | 'spot', c: [candles per interval] }
 async function getCandles(market, list) {
   const m = MARKET[market];
   try {
     const jobs = list.map(([iv, bars]) => futOhlc(m.fut, iv, bars));
     const vi = list.findIndex((x) => x[2]);
-    const tr = vi >= 0 ? futOhlc(m.fut, list[vi][0], list[vi][1], 'trade').catch(() => []) : null;
+    const tr = vi >= 0 ? futOhlc(m.fut, list[vi][0], typeof list[vi][2] === 'number' ? list[vi][2] : list[vi][1], 'trade').catch(() => []) : null;
     const c = await Promise.all(jobs);
     if (tr) { const vol = new Map((await tr).map((x) => [x.t, x.v])); for (const x of c[vi]) x.v = vol.get(x.t) || 0; }
     return { src: 'futures', c };
@@ -546,17 +684,18 @@ async function tg(env, chatId, text) {
 async function check(market, env, force) {
   const m = MARKET[market];
   const eurP = market === 'gold' ? ohlc('EURUSD', 15, 300).catch(() => []) : Promise.resolve([]);
-  const { src, c: [c15, c60, c240] } = await getCandles(market, [[15, 300, true], [60, 300], [240, 300]]);
+  const trendOn = market === 'gold' || market === 'btc';           // daily candles for the 50-day trend
+  const { src, c: [c15, c60, c240, c1d] } = await getCandles(market, [[15, 300, true], [60, 300], [240, 300], ...(trendOn ? [[1440, 300]] : [])]);
   const eur15 = await eurP;
   const now = Math.floor(Date.now() / 1000);
-  const r = TPE.analyze({ c15, c60, c240, eur15, market, now, mode: 'Quick', lite: true });
+  const r = TPE.analyze({ c15, c60, c240, c1d: c1d || [], eur15, market, now, mode: 'Quick', lite: true, noBrk: true });   // breakouts run at their own minute
   let scale = 1;
   if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0) scale = p / r.C[r.f].c; }
   const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
   const tag = m.edge ? '' : '\n<i>Practice only: no tested edge on this market at 15m.</i>';
-  const tpTag = m.edge ? '' : market === 'btc' ? '\n<i>Small edge: positive every year since 2023, but only just on the newest months.</i>' : tag;
+  const tpTag = m.edge || market === 'btc' ? '' : tag;               // BTC TP15 with the 50-day trend: profit factor 1.28 / 1.22 / 1.40
 
   // Trend Pulse 15: a new breakout signal on the candle that just closed
   const t = r.tp15;
@@ -587,7 +726,37 @@ async function check(market, env, force) {
   const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} (score ${Math.round(q.conf)}${q.wc ? ', ' + q.wc.p.toFixed(0) + '% win chance' : ''}) · ` +
     (t.state === 'enter' ? `TP15 ${t.dir === 1 ? 'BUY' : 'SELL'} window open` : t.state === 'missed' ? 'TP15 trade running (missed)' :
       t.trendUp ? `TP15 waiting · BUY above ${fmt(t.trigHigh)}` : t.trendDn ? `TP15 waiting · SELL below ${fmt(t.trigLow)}` : 'TP15 waiting') +
+    (r.trend.on ? ` · 50-day trend ${r.trend.side === 1 ? 'up' : r.trend.side === -1 ? 'down' : 'unknown'}` : '') +
     (src === 'futures' ? ` · <i>${m.fut} futures prices</i>` : ' · <i>spot prices (futures unreachable)</i>');
+  return { msgs, status };
+}
+
+// Breakout brains (gold and BTC): their own run, 720 × 15m candles like the app, so open trades are seen the same way
+async function checkBrk(market, env, force) {
+  const m = MARKET[market];
+  const { src, c: [c15, c1d] } = await getCandles(market, [[15, 720], [1440, 300]]);
+  const now = Math.floor(Date.now() / 1000);
+  const b = TPE.breakouts({ c15, c1d, market, now });
+  let scale = 1;
+  if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
+  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  const k = c15[c15.length - 1].t + 900 > now ? c15.length - 2 : c15.length - 1, fresh = now - (c15[k].t + 900) < 600;
+  const msgs = [];
+  // a new signal on the candle that just closed (Day breakout: gold only)
+  const pc = (p, e) => (Math.abs(p - e) / e * 100).toFixed(2) + '%';
+  if (b) for (const [x, nm] of [[b.day, 'DAY BREAKOUT'], [b.two, '2-DAY BREAKOUT']]) {
+    const s = x.on ? x.newSig : null;
+    if (!s || !(fresh || force)) continue;
+    const buy = s.dir === 1;
+    msgs.push(`${buy ? '🟢 ▲' : '🔴 ▼'} <b>${nm} ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  with the 50-day trend\n` +
+      `Entry: <b>${fmt(s.e)}</b>  · within 15 min\nStop loss: ${fmt(s.sl)}  (−${pc(s.sl, s.e)})\n` +
+      (Number.isFinite(s.tp) ? `Take profit (${x.tpR}R): ${fmt(s.tp)}  (+${pc(s.tp, s.e)})\nClose after 8 days if nothing is hit.` :
+        x === b.day ? 'No target: close it at midnight UTC.' : `No target: close when a 15m candle closes past the last day's ${buy ? 'low' : 'high'} (8 days at most).`) +
+      `\nTested 2023–2026: ${x.rec.win.toFixed(0)}% won · average +${x.rec.avgR.toFixed(2)}R after fees`);
+  }
+
+  const status = `<b>${m.label} breakouts</b>: 50-day trend ${b.side === 1 ? 'up' : b.side === -1 ? 'down' : 'unknown'} · ` +
+    [[b.day, 'Day'], [b.two, '2-day']].filter(([x]) => x.on).map(([x, nm]) => `${nm} ${x.open ? (x.open.dir === 1 ? 'long' : 'short') + ' running' : x.state === 'done' ? 'done for today' : x.state === 'waiting' ? (b.side === 1 ? 'BUY above ' + fmt(x.up) : 'SELL below ' + fmt(x.dn)) : x.state}`).join(' · ');
   return { msgs, status };
 }
 
@@ -732,10 +901,10 @@ function marketsFor(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    // One "* * * * *" trigger is enough: the minute picks the job (1 gold, 2 BTC, 4 S&P, 5 TP 4H gold, 6 TP 4H BTC, then every 15 min).
+    // One "* * * * *" trigger is enough: the minute picks the job (1 gold, 2 BTC, 3 gold breakouts, 4 S&P, 5 TP 4H gold, 6 TP 4H BTC, 7 BTC breakouts, then every 15 min).
     // Separate triggers like "1-59/15 * * * *" still work too: their first digit picks the job.
     const cron = String(event.cron).trim(), now = Math.floor(Date.now() / 1000);
-    const first = cron[0] === '*' ? ({ 1: '1', 2: '2', 4: '4', 5: '5', 6: '6' })[new Date(event.scheduledTime || Date.now()).getUTCMinutes() % 15] : cron[0];
+    const first = cron[0] === '*' ? ({ 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7' })[new Date(event.scheduledTime || Date.now()).getUTCMinutes() % 15] : cron[0];
     if (!first) return;
     ctx.waitUntil((async () => {
       const subs = await readSubs(env);
@@ -749,6 +918,11 @@ export default {
       if (first === '1' && String(env.NEWS_ALERTS || '').toLowerCase() !== 'off') {   // news heads-up: once, from the gold run
         const heads = newsHeadsUp(now);
         if (heads) await deliver(null, [heads]);
+      }
+      if (first === '3' || first === '7') {
+        const mk = first === '3' ? 'gold' : 'btc';
+        if (wants(mk)) await deliver(mk, (await checkBrk(mk, env, false)).msgs);
+        return;
       }
       if (first === '5' || first === '6') {                                         // one market per run keeps each run light
         const mk = first === '5' ? 'gold' : 'btc';
@@ -829,7 +1003,7 @@ export default {
           const { msgs, status } = await check(mk, env, true);
           if (tgOn(env) && marketsFor(env).includes(mk)) for (const text of msgs) await tg(env, env.CHAT_ID, text);
           lines.push(status);
-          if (mk === 'gold' || mk === 'btc') lines.push((await checkV3(mk, env, true)).status);
+          if (mk === 'gold' || mk === 'btc') { lines.push((await checkV3(mk, env, true)).status); lines.push((await checkBrk(mk, env, true)).status); }
         } catch (e) { lines.push(`<b>${MARKET[mk].label}</b>: couldn't reach Kraken (${String(e.message || e).replace(/[<>&]/g, '')})`); }
       }
       const nx = TPE.nextNews(Math.floor(Date.now() / 1000));

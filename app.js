@@ -7,14 +7,14 @@
   const MK = {
     gold: { pair: 'PAXGUSD', fut: 'PF_XAUUSD', futName: 'gold (XAU/USD)', name: 'Kraken gold · XAU/USD', dp: 2, ws: 'PF_XAUUSD',
       futNote: 'Kraken’s real gold contract only started in Aug 2026. On those 4 months, Quick did better on its candles than on PAXG (+66R vs +25R after fees) and TP15 a bit worse (−7R vs +9R); the long tests above used PAXG.', word: 'gold', edge: true, unit: 'oz', qdp: 3, fee: 0.02,
-      quickTest: 'Tested on 3.3 years of Kraken gold: Strict signals were profitable on months the settings never saw (profit factor 1.60).',
+      quickTest: 'Tested on Kraken gold with the 50-day trend rule, after fees: profit factor 1.01 in 2023–24, 2.50 in 2025 and 1.43 in 2026 (2026 was never used to pick settings).',
       quickOther: 'Quick and Balanced were profitable on gold in testing too (profit factor 1.25 and 1.46), but Strict earned the most per trade.',
-      tpTest: 'Tested on 3.3 years of Kraken gold: profitable on months the settings never saw (profit factor 1.26), every year positive.',
+      tpTest: 'Tested on Kraken gold with the 50-day trend rule, after fees: profit factor 0.93 in 2023–24 (a small loss), 1.86 in 2025 and 1.36 in 2026.',
       v3: 'Tested on 3.3 years of Kraken gold (Aug 2023 – Dec 2026): 88 trades, profit factor 1.82, +38.7R after fees.',
       src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
     btc: { pair: 'XBTUSD', fut: 'PF_XBTUSD', futName: 'bitcoin', ws: 'PF_XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', edge: false, unit: 'BTC', qdp: 4, fee: 0.04,
-      quickTest: 'Practice only: on 4 years of Kraken BTC, Quick came out about break-even after fees. For BTC, use TP 4H.',
-      tpTest: 'Small edge only: on 4 years of Kraken BTC, confidence 80%+ with a 3R target made money in every year 2023–2026 (+48R in total, after fees), but only just on the newest months (profit factor 1.03). Better than before, not as solid as gold. For BTC, TP 4H is still the strongest.',
+      quickTest: 'Practice only: even with the 50-day trend rule, BTC Quick lost money in 2025 (profit factor 0.94; 1.11 in 2023–24, 1.42 in 2026). For BTC, use TP 15, the 2-day breakout or TP 4H.',
+      tpTest: 'With the 50-day trend rule, BTC TP 15 (confidence 80%+, 3R target) made money in every period tested, after fees: profit factor 1.28 in 2023–24, 1.22 in 2025 and 1.40 in 2026.', tpEdge: true,
       v3: 'Tested on 5.4 years of Kraken BTC (Jul 2021 – Dec 2026): 128 trades, profit factor 1.60, +43.6R after fees, every year profitable.', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
     spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', fut: 'PF_SPYXUSD', futName: 'S&P 500 (SPYx perpetual)', ws: 'PF_SPYXUSD', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500', edge: false, unit: 'SPYx', qdp: 2, fee: 0.04,
       quickTest: 'Practice only: on a year of Kraken S&P data no 15m setting beat the fees.',
@@ -32,7 +32,7 @@
   { // opened from a notification: #m=gold&t=tp15
     const h = new URLSearchParams(location.hash.slice(1));
     if (MK[h.get('m')]) S.market = h.get('m');
-    if (['quick', 'tp15', 'v3', 'hist'].includes(h.get('t'))) S.tab = h.get('t');
+    if (['quick', 'tp15', 'brk', 'v3', 'hist'].includes(h.get('t'))) S.tab = h.get('t');
     if (MK[h.get('m')]) S.fromNote = true;
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   }
@@ -139,7 +139,7 @@
 
   function compute() {
     const now = Math.floor(Date.now() / 1000);
-    S.res = TPEngine.analyze({ ...S.raw, now, mode: S.mode });
+    S.res = TPEngine.analyze({ ...S.raw, c1d: S.c1d || [], now, mode: S.mode });
     S.v3 = MK[S.market].v3 && S.c1d && S.c1d.length ? TPEngine.analyzeV3({ c15: S.raw.c15, c240: S.raw.c240, c1d: S.c1d, now, market: S.market }) : null;
     S.scale = 1; S.scaleFixed = false;
     if (fin(S.live) && S.live > 0) { S.scale = S.live / S.res.C[S.res.f].c; S.scaleFixed = true; }
@@ -230,6 +230,7 @@
       ['Volume', `<b class="${volC}">●</b>`, fin(v.volR) ? v.volR.toFixed(1) + '× avg' : 'n/a'],
       ['Session', `<b class="cy">●</b>`, v.sess.name],
       ['US news', `<b class="${v.news ? 'dn' : 'up'}">●</b>`, v.news ? 'pause' : 'clear'],
+      ...(S.res.trend.on ? [['50-day trend', arrow(S.res.trend.side), trendWord(S.res.trend)]] : []),
     ];
     const reason = q.news ? `News pause · ${q.news.name} at ${hhmm(q.news.t)} · new signals back at ${hhmm(newsBack(q.news))}` : q.reason;
     out.innerHTML =
@@ -238,6 +239,7 @@
       (d ? (v.vH4 === d && (d === 1 ? v.stUp : v.stDn)
         ? `<span class="chip agree">✓ 4H and 15m trends agree</span>`
         : `<span class="chip against">Not all trends agree</span>`) : '') +
+      (S.res.trend.on ? bigChip(S.res.trend) : '') +
       `<div class="wcline">${wcText(q.wc, d === 0, 'quick')}</div>` +
       `<div class="since num" id="qSince"></div></div></div>` +
       `<div class="card rows"><div class="row"><span class="k">Best entry</span><span class="v" id="qEntry"></span></div>` +
@@ -265,12 +267,15 @@
     if (t.state === 'waiting') {
       const pz = pauseNow(Date.now() / 1000);
       const lk = t.trendUp ? 'up' : t.trendDn ? 'dn' : 'mu';
-      const trig = t.trendUp ? `<span class="up">BUY</span> if a 15m candle closes above (and confidence 60%+)` : t.trendDn ? `<span class="dn">SELL</span> if a 15m candle closes below (and confidence 60%+)` : 'No 1H trend yet';
+      const mc = S.market === 'btc' ? 80 : 60, blocked = t.big != null && ((t.trendUp && t.big !== 1) || (t.trendDn && t.big !== -1));
+      const trig = blocked ? `No TP 15 ${t.trendUp ? 'BUYs' : 'SELLs'}: the 1H trend is ${t.trendUp ? 'up' : 'down'} but the 50-day trend ${t.big === 0 ? 'isn’t known yet' : 'is ' + (t.big === 1 ? 'up' : 'down')}. Trigger if they agree`
+        : t.trendUp ? `<span class="up">BUY</span> if a 15m candle closes above (and confidence ${mc}%+)` : t.trendDn ? `<span class="dn">SELL</span> if a 15m candle closes below (and confidence ${mc}%+)` : 'No 1H trend yet';
       const lvl = t.trendUp ? t.trigHigh : t.trendDn ? t.trigLow : NaN;
       html += `<div class="status"><div class="shead"><div><div class="sword">◆ WAITING</div><div class="ssub">${pz ? `No trade open · news pause until ${hhmm(newsBack(pz))}` : 'No trade open · watching for a breakout'}</div><div class="since num" id="tSince"></div></div>${t.wcLean ? ring(t.wcLean.p, HEX[lk], true) : ring(t.lean, HEX.mu, true)}</div></div>` +
         `<div class="card rows"><div class="row"><span class="k">${trig}</span><span class="v num">${fmt(disp(lvl))}</span></div>` +
         `<div class="row"><span class="k">1H trend</span><span class="v ${lk}">${t.trendUp ? '▲ Up' : t.trendDn ? '▼ Down' : '—'}</span></div>` +
         `<div class="row"><span class="k">4H trend</span><span class="v ${t.h4 > 0 ? 'up' : t.h4 < 0 ? 'dn' : 'mu'}">${t.h4 > 0 ? '▲ Up' : t.h4 < 0 ? '▼ Down' : 'Mixed'}</span></div>` +
+        (S.res.trend.on ? `<div class="row"><span class="k">50-day trend</span><span class="v ${t.big > 0 ? 'up' : t.big < 0 ? 'dn' : 'mu'}">${t.big > 0 ? '▲ Up' : t.big < 0 ? '▼ Down' : 'not known yet'}</span></div>` : '') +
         `<div class="row"><span class="k">Next candle closes in</span><span class="v num" id="tCount"></span></div></div>`;
     } else {
       const enter = t.state === 'enter';
@@ -297,10 +302,107 @@
       `<div class="rows" style="margin-top:8px"><div class="row"><span class="k">Confidence 60%+</span><span class="v">${wr(t.hiW, hiT)} win · ${hiT} trades</span></div>` +
       `<div class="row"><span class="k">Confidence under 60%</span><span class="v">${wr(t.loW, loT)} win · ${loT} trades</span></div>` +
       (t.last ? `<div class="row"><span class="k">Last finished trade</span><span class="v ${t.last.win ? 'up' : 'dn'}">${t.last.win ? '✓ TP' : '✕ SL'} · ${t.last.pct >= 0 ? '+' : '−'}${Math.abs(t.last.pct).toFixed(2)}%</span></div>` : '') +
-      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side). Rules: stop 3 ATR, target ${S.market === 'btc' ? '3R, confidence 80%+' : '2R, confidence 60%+'}, no weekends, no new signals 1 h either side of US news.</div>` +
+      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side). Rules: stop 3 ATR, target ${S.market === 'btc' ? '3R, confidence 80%+' : '2R, confidence 60%+'}, no weekends, no new signals 1 h either side of US news${S.res.trend.on ? ', only with the 50-day trend' : ''}.</div>` +
       `<div class="edge ${MK[S.market].edge || MK[S.market].tpEdge ? 'ok' : 'no'}">${MK[S.market].tpTest}</div></div>`;
     out.innerHTML = html;
     drawTPChart();
+  }
+
+  // ───── 50-day trend wording ─────
+  const trendWord = (tr) => (!tr.ok || tr.side === 0 ? 'not known yet' : `${tr.side === 1 ? 'up' : 'down'} · average ${fmt(disp(tr.avg))}`);
+  const bigChip = (tr) => `<span class="chip big">${tr.side === 1 ? '▲ 50-day trend up: BUYs only' : tr.side === -1 ? '▼ 50-day trend down: SELLs only' : '• 50-day trend not known yet'}</span>`;
+  function trendBox(tr) {
+    if (!tr.ok) return `<div class="bigtrend"><div class="arw mu">•</div><div><b>50-day trend not known yet</b><span>It needs 50 days of daily candles. Until then the 15m brains give no signals on ${MK[S.market].word}.</span></div></div>`;
+    const up = tr.side === 1, px = pxE(), gap = fin(px) && fin(tr.avg) ? Math.abs(px - tr.avg) / tr.avg * 100 : NaN;
+    return `<div class="bigtrend"><div class="arw ${up ? 'up' : 'dn'}">${up ? '▲' : '▼'}</div><div><b>50-day trend ${up ? 'up: BUY signals only' : 'down: SELL signals only'}</b>` +
+      `<span>Price is ${fin(gap) ? gap.toFixed(1) + '% ' : ''}${up ? 'above' : 'below'} the 50-day average (${fmt(disp(tr.avg))}). The same rule applies to Quick, TP 15 and both breakouts.</span></div></div>`;
+  }
+
+  // ───── Breakout screen: Day breakout (Larry Williams) + 2-day breakout (Turtles) ─────
+  function brkUnavailable() {
+    return `<div class="card"><b class="au">Gold and BTC only</b><div class="mu" style="font-size:13px;margin-top:6px">The breakout brains and the 50-day trend rule were tested on Kraken gold and BTC, so they're switched off for the S&amp;P 500.</div></div>`;
+  }
+  const recText = (b) => `Tested on Kraken ${MK[S.market].word} 2023–2026 with the trend rule: ${b.rec.n} trades (about ${b.rec.perDay.toFixed(2)} a weekday), ${b.rec.win.toFixed(0)}% won, average +${b.rec.avgR.toFixed(2)}R after fees. Profit factor ${b.rec.pf.map((x) => x.toFixed(2)).join(' / ')} in 2023–24 / 2025 / 2026 (2026 was never used to pick settings).`;
+  function brkCard(key, b) {
+    const r = S.res, isDay = key === 'day', name = isDay ? 'Day breakout' : '2-day breakout';
+    const head = `<h2>${name}</h2><div class="bsub">${isDay ? 'Larry Williams · at most one trade a day, closed at midnight UTC' : 'The Turtles · a close beyond the last 2 days’ high or low'}</div>`;
+    if (!b.on) return `<div class="card bcard">${head}<div class="bstate mu">Off for ${MK[S.market].word}</div><div class="rec">With the trend rule it barely beat the fees on BTC: profit factor ${b.rec.pf.map((x) => x.toFixed(2)).join(' / ')} in 2023–24 / 2025 / 2026. It's on for gold.</div></div>`;
+    const side = r.brk.side, want = side === 1 ? 'BUY' : 'SELL', wk = side === 1 ? 'up' : 'dn';
+    let html = '';
+    if (b.state === 'open') {
+      const t = b.open, d = t.dir, k = d === 1 ? 'up' : 'dn', fresh = t.i === r.k && Date.now() / 1000 < r.C[r.k].t + 1800;
+      const pc = (p) => (Math.abs(p - t.e) / t.e * 100).toFixed(2) + '%';
+      const hasTp = fin(t.tp);
+      html += `<div class="status ${d === 1 ? 'buy' : 'sell'}"><div class="shead"><div><div class="sword" style="color:${COL[k]}">${fresh ? (d === 1 ? '▲ BUY NOW' : '▼ SELL NOW') : (d === 1 ? '▲ LONG RUNNING' : '▼ SHORT RUNNING')}</div>` +
+        `<div class="ssub">${fresh ? `Signal on the candle that just closed · enter within <span class="num" id="bCount-${key}"></span>` : `Since ${dayName(t.t)} · ${hhmm(t.t)} · if you're not in, wait for the next signal`}</div></div>` +
+        `<div style="text-align:right;flex:none"><div class="num" id="bNowR-${key}" style="font-size:24px;font-weight:700"></div><div class="mu" style="font-size:11px">profit now</div></div></div>` +
+        (hasTp ? `<div class="track"><em style="left:${(100 / (b.tpR + 1)).toFixed(1)}%"></em><i id="bDot-${key}" style="left:0%"></i></div><div class="tlab"><span>STOP −1R</span><span>entry</span><span>TARGET +${b.tpR}R</span></div>` : '') +
+        `</div><div class="rows" style="margin-top:10px"><div class="row"><span class="k">${d === 1 ? 'Buy' : 'Sell'} at</span><span class="v num">${fmt(disp(t.e))}</span></div>` +
+        `<div class="row"><span class="k">Stop loss</span><span class="v num dn">${fmt(disp(t.sl))} · −${pc(t.sl)}</span></div>` +
+        (hasTp ? `<div class="row"><span class="k">Target (${b.tpR}R)</span><span class="v num up">${fmt(disp(t.tp))} · +${pc(t.tp)}</span></div>` : '') +
+        (isDay ? `<div class="row"><span class="k">No target: close it at</span><span class="v num au">midnight UTC · ${hhmm(b.ends)}</span></div>` : '') +
+        (!isDay && b.exit96 && fin(b.exitLvl) ? `<div class="row"><span class="k">No target: close if a 15m candle closes ${d === 1 ? 'below' : 'above'}</span><span class="v num au">${fmt(disp(b.exitLvl))}</span></div>` : '') +
+        (!isDay ? `<div class="row"><span class="k">Close by (8-day limit)</span><span class="v num">${dayName(t.T + 768 * 900)} · ${hhmm(t.T + 768 * 900)}</span></div>` : '') + '</div>';
+    } else {
+      let word = '◆ WAITING', sub = '', rows = '';
+      const pz = pauseNow(Date.now() / 1000);
+      if (b.state === 'done') {
+        const t = b.today; word = t.res ? (t.res.R > 0 ? '✓ DONE FOR TODAY' : '✕ DONE FOR TODAY') : 'DONE FOR TODAY';
+        sub = `Today's trade: ${t.dir === 1 ? 'BUY' : 'SELL'} at ${fmt(disp(t.e))}${t.res ? ` · ${rTxt(t.res.R)} after fees` : ''}. Next chance after midnight UTC (${hhmm(b.ends)}).`;
+      } else if (b.state === 'weekend') { word = '◇ WEEKEND'; sub = 'No breakout signals on Saturday and Sunday (UTC). Back on Monday.'; }
+      else if (b.state === 'nodata') { word = '◇ NO TREND YET'; sub = 'Needs 50 days of daily candles for the 50-day trend.'; }
+      else if (b.state === 'warming') { word = '◇ WARMING UP'; sub = 'Needs yesterday’s full range: scan again later.'; }
+      else {
+        sub = b.state === 'news' || pz ? `News pause · back at ${pz ? hhmm(newsBack(pz)) : 'the end of the pause'}` : `No trade open · watching for a ${want}`;
+        const lvl = side === 1 ? b.up : b.dn, dist = isDay ? b.stopDist : b.stopMult * b.atr;
+        rows = `<div class="rows" style="margin-top:10px"><div class="row"><span class="k"><span class="${wk}">${want}</span> if a 15m candle closes ${side === 1 ? 'above' : 'below'}${isDay ? ' (today)' : ' (2-day ' + (side === 1 ? 'high' : 'low') + ')'}</span><span class="v num">${fmt(disp(lvl))}</span></div>` +
+          `<div class="row"><span class="k">Stop would be about</span><span class="v num dn">${fmt(disp(lvl - side * dist))} · −${(dist / lvl * 100).toFixed(2)}%</span></div>` +
+          (isDay ? `<div class="row"><span class="k">Closes at midnight UTC</span><span class="v num">${hhmm(b.ends)}</span></div>`
+            : `<div class="row"><span class="k">Target</span><span class="v num">${b.tpR ? b.tpR + 'R · stop ' + b.stopMult + ' ATR' : 'none · rides the trend, stop ' + b.stopMult + ' ATR'}</span></div>`) +
+          `<div class="row"><span class="k">${side === 1 ? 'SELLs' : 'BUYs'}</span><span class="v mu">off · against the 50-day trend</span></div></div>`;
+      }
+      html += `<div class="status"><div class="shead"><div><div class="sword">${word}</div><div class="ssub">${sub}</div></div></div></div>` + rows;
+    }
+    const done = (b.trades || []).filter((x) => x.res), w = done.filter((x) => x.res.R > 0).length, tot = done.reduce((s, x) => s + x.res.R, 0);
+    html += `<div class="rec">Last ${Math.round((r.C[r.k].t - r.C[0].t) / 86400)} days, replayed: ${done.length} finished trade${done.length === 1 ? '' : 's'} · ${w} won · ${rTxt(tot)} after fees.</div>` +
+      `<div class="edge ok" style="margin-top:8px">${recText(b)}</div>`;
+    return `<div class="card bcard">${head}${html}</div>`;
+  }
+  function renderBrk() {
+    const out = $('#bOut');
+    if (S.market === 'spx') { out.innerHTML = brkUnavailable(); return; }
+    if (S.err && !S.res) { out.innerHTML = errorCard(); return; }
+    if (!S.res || !S.res.brk) return;
+    const b = S.res.brk;
+    out.innerHTML = trendBox(S.res.trend) + brkCard('day', b.day) + brkCard('two', b.two) + chartBox('bChart', 'Breakout levels and signals');
+    drawBrkChart();
+  }
+  function brkTick(now, px) {
+    const b = S.res && S.res.brk; if (!b) return;
+    for (const [key, x] of [['day', b.day], ['two', b.two]]) {
+      const t = x.open; if (!t) continue;
+      const nowR = (px - t.e) * t.dir / t.risk, nr = $(`#bNowR-${key}`);
+      if (nr && fin(nowR)) { nr.textContent = rTxt(nowR); nr.style.color = nowR >= 0 ? COL.up : COL.dn; }
+      const dt = $(`#bDot-${key}`); if (dt && fin(nowR)) dt.style.left = (Math.max(0, Math.min(1, (nowR + 1) / (x.tpR + 1))) * 100).toFixed(1) + '%';
+      const cc = $(`#bCount-${key}`); if (cc) cc.textContent = mmss(S.res.C[S.res.k].t + 1800 - now);
+    }
+    if ($('#bChart')) drawBrkChart();
+  }
+  function drawBrkChart() {
+    const r = S.res, b = r.brk, L = [], marks = [];
+    for (const [key, x, tag] of [['day', b.day, 'DAY'], ['two', b.two, '2-DAY']]) {
+      if (!x.on) continue;
+      for (const t of x.trades || []) marks.push({ i: t.i, type: 'sig', dir: t.dir });
+      if (x.open) {
+        const t = x.open;
+        L.push({ p: t.sl, c: HEX.dn, t: tag + ' STOP', w: 2, from: t.i }, { p: t.e, c: HEX.cy, t: tag + ' IN', dash: [5, 4], from: t.i });
+        if (fin(t.tp)) L.push({ p: t.tp, c: HEX.up, t: tag + ' TP', w: 2, from: t.i });
+      } else if (x.state === 'waiting' || x.state === 'news') {
+        const lvl = b.side === 1 ? x.up : x.dn;
+        if (fin(lvl)) L.push({ p: lvl, c: b.side === 1 ? HEX.up : HEX.dn, t: tag + (b.side === 1 ? ' ▲' : ' ▼'), dash: [5, 4] });
+      }
+    }
+    drawChart('bChart', L, marks);
   }
 
   // ───── Trend Pulse 4H (v3.1) screen ─────
@@ -396,6 +498,7 @@
     $('#qStale').classList.toggle('show', stale);
     $('#tStale').classList.toggle('show', stale);
     $('#vStale').classList.toggle('show', stale && !!S.v3);
+    $('#bStale').classList.toggle('show', stale && !!r.brk);
     if (stale && S.auto && !S.scanning && S.lastAuto !== candleEnd && now >= candleEnd + 3) { S.lastAuto = candleEnd; scan(); }
 
     const q = r.quick, qe = $('#qEntry'), qv = $('#qValid');
@@ -467,6 +570,7 @@
     if (S.tab === 'quick' && $('#qChart')) drawQuickChart();
     if (S.tab === 'tp15' && $('#tChart')) drawTPChart();
     if (S.tab === 'v3' && $('#vChart')) drawV3Chart();
+    if (S.tab === 'brk') brkTick(now, px, candleEnd);
     fcLive();
   }
 
@@ -563,8 +667,8 @@
   }
 
   // ───── History tab: every recent signal, replayed with the tested exits ─────
-  const BRAIN = { quick: 'QUICK', tp15: 'TP15', v3: 'TP 4H' };
-  const WHY = { target: 'target hit', stop: 'stopped out', 'ladder stop': 'ladder stop · profit locked', 'stop (locked profit)': 'ladder stop · profit locked', time: '24 h limit', flip: '4H trend flipped' };
+  const BRAIN = { quick: 'QUICK', tp15: 'TP15', v3: 'TP 4H', day: 'DAY BRK', two: '2-DAY' };
+  const WHY = { target: 'target hit', stop: 'stopped out', 'ladder stop': 'ladder stop · profit locked', 'stop (locked profit)': 'ladder stop · profit locked', time: '24 h limit', flip: '4H trend flipped', 'day end': 'closed at midnight UTC', 'trend turned': 'price turned · closed', time8: '8-day limit' };
   const when = (t) => `${dayName(t)} · ${hhmm(t)}`;
   const rTxt = (R) => (R >= 0 ? '+' : '−') + Math.abs(R).toFixed(2) + 'R';
   function hrow(o) {                 // o: {brain, dir, t, e, res: {R, why, t} | null, nowR}
@@ -587,6 +691,9 @@
     const nowR = (h) => (fin(px) ? (px - h.e) * h.dir / Math.abs(h.e - h.sl) : NaN);
     for (const h of r.quickHist) out.push({ brain: 'quick', dir: h.dir, t: h.t, e: h.e, price: fmt(disp(h.e)), res: h.res, nowR: h.res ? NaN : nowR(h) });
     for (const h of r.tp15.hist) out.push({ brain: 'tp15', dir: h.dir, t: h.t, e: h.e, price: fmt(disp(h.e)), res: h.res, nowR: h.res ? NaN : nowR(h) });
+    if (r.brk) for (const [b, list] of [['day', r.brk.day.trades || []], ['two', r.brk.two.trades]]) {
+      for (const h of list) out.push({ brain: b, dir: h.dir, t: h.t, e: h.e, price: fmt(disp(h.e)), res: h.res && h.res.why === 'time' && b === 'two' ? { ...h.res, why: 'time8' } : h.res, nowR: h.res ? NaN : (fin(px) ? (px - h.e) * h.dir / h.risk : NaN) });
+    }
     if (S.v3) {
       for (const tr of S.v3.trades) out.push({ brain: 'v3', dir: tr.d, t: tr.T, e: tr.e, price: fmt(disp(tr.e)), res: { R: tr.R, why: tr.why, t: tr.tEnd } });
       const c = S.v3.trade;
@@ -599,7 +706,7 @@
     if (!S.res) return `<div class="card">${head}<p class="mu" style="font-size:13px;margin:0">Tap the glowing button below to replay the recent signals.</p></div>`;
     const all = replayList(), f = S.hFilter || 'all', list = f === 'all' ? all : all.filter((x) => x.brain === f);
     const span = S.res.C.length > 60 ? Math.round((S.res.C[S.res.k].t - S.res.C[60].t) / 86400) : 0;
-    const chips = [['all', 'All'], ['quick', 'Quick'], ['tp15', 'TP15'], ...(MK[S.market].v3 ? [['v3', 'TP 4H']] : [])]
+    const chips = [['all', 'All'], ['quick', 'Quick'], ['tp15', 'TP15'], ...(S.res.brk && S.res.brk.day.on ? [['day', 'Day brk']] : []), ...(S.res.brk ? [['two', '2-day']] : []), ...(MK[S.market].v3 ? [['v3', 'TP 4H']] : [])]
       .map(([k, l]) => `<button data-h="${k}" class="${k === f ? 'on' : ''}">${l}</button>`).join('');
     return `<div class="card">${head}<h2 class="hbig">The shape of ${new Date().toLocaleDateString('en-US', { month: 'long' })}</h2>${calCard(list)}<div class="seg hseg" id="hFilter">${chips}</div>` +
       `<div class="mu" style="font-size:12px;margin:10px 0">Every signal the rules gave on the last ${span} days of ${MK[S.market].word} candles (TP 4H: its last months), followed with the tested exits after fees. Quick uses your ${S.mode} mode and counts the first candle of each BUY/SELL run. Worked out afterwards from the candles, so it’s a replay, not proof.</div>` +
@@ -672,6 +779,7 @@
     const h = r.tp15.hist[r.tp15.hist.length - 1];
     if (r.tp15.state === 'enter' && h) keys.push([`${mk}:t:${h.t}`, h.dir]);
     if (S.v3 && S.v3.state === 'enter' && S.v3.trade) keys.push([`${mk}:v:${S.v3.trade.T}`, S.v3.trade.d]);
+    if (r.brk) for (const [b, x] of [['d', r.brk.day.newSig], ['w', r.brk.two.newSig]]) if (x && now - x.t < 900) keys.push([`${mk}:${b}:${x.T}`, x.dir]);
     const fresh = keys.filter(([k]) => !S.heard.includes(k));
     if (!fresh.length) return;
     S.heard = S.heard.concat(fresh.map(([k]) => k)).slice(-60); store.set('heard', S.heard);
@@ -680,7 +788,7 @@
 
   // ───── Reveal animation after a scan ─────
   function reveal() {
-    const id = S.tab === 'quick' ? '#qOut' : S.tab === 'tp15' ? '#tOut' : S.tab === 'v3' ? '#vOut' : '#hOut';
+    const id = S.tab === 'quick' ? '#qOut' : S.tab === 'tp15' ? '#tOut' : S.tab === 'brk' ? '#bOut' : S.tab === 'v3' ? '#vOut' : '#hOut';
     const el = $(id); if (!el) return;
     el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal');
     clearTimeout(el._rv); el._rv = setTimeout(() => el.classList.remove('reveal'), 1600);
@@ -1018,9 +1126,10 @@
     document.querySelectorAll('#mkt button').forEach((b) => b.classList.toggle('on', b.dataset.m === S.market));
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === S.tab));
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === S.mode));
-    $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15'; $('#v3').hidden = S.tab !== 'v3'; $('#hist').hidden = S.tab !== 'hist';
+    $('#quick').hidden = S.tab !== 'quick'; $('#tp15').hidden = S.tab !== 'tp15'; $('#brk').hidden = S.tab !== 'brk'; $('#v3').hidden = S.tab !== 'v3'; $('#hist').hidden = S.tab !== 'hist';
+    $('#histBtn').classList.toggle('on', S.tab === 'hist');
     $('#auto').checked = !!S.auto; $('#sound').checked = !!S.sound;
-    if (S.tab === 'quick') renderQuick(); else if (S.tab === 'tp15') renderTP(); else if (S.tab === 'v3') renderV3();
+    if (S.tab === 'quick') renderQuick(); else if (S.tab === 'tp15') renderTP(); else if (S.tab === 'brk') renderBrk(); else if (S.tab === 'v3') renderV3();
     else renderHist();
     tick();
   }
@@ -1031,10 +1140,12 @@
     $('#scanBtn2').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
     $('#scanBtn3').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
     $('#scanBtn4').textContent = on ? '⟳ Refreshing…' : '⟳ Refresh';
+    $('#scanBtn5').textContent = on ? '⟳ Scanning…' : '⟳ Scan now';
   }
   function idle() {
     $('#qOut').innerHTML = `<p class="idle">Tap the glowing button below for a <b class="up">BUY</b>, <b class="dn">SELL</b> or <b>WAIT</b> reading on ${MK[S.market].word} with a confidence score.</p>`;
     $('#tOut').innerHTML = `<p class="idle">Tap the glowing button below to replay Trend Pulse 15 on the latest ${MK[S.market].word} candles.</p>`;
+    $('#bOut').innerHTML = S.market === 'spx' ? brkUnavailable() : `<p class="idle">Tap the glowing button below for the two breakout brains on ${MK[S.market].word}, both only with the 50-day trend.</p>`;
     $('#vOut').innerHTML = MK[S.market].v3 ? `<p class="idle">Tap the glowing button below for Trend Pulse 4H (v3.1) on ${MK[S.market].word}: 4-hour trend signals with the stop ladder that tested best on years of Kraken data.</p>` : v3Unavailable();
   }
 
@@ -1042,6 +1153,8 @@
   $('#scanBtn2').addEventListener('click', scan);
   $('#scanBtn3').addEventListener('click', scan);
   $('#scanBtn4').addEventListener('click', scan);
+  $('#scanBtn5').addEventListener('click', scan);
+  $('#histBtn').addEventListener('click', () => { S.tab = 'hist'; store.set('tab', S.tab); render(); window.scrollTo({ top: 0 }); });
   $('#mkt').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.dataset.m === S.market) return;
     S.market = b.dataset.m; store.set('market', S.market);

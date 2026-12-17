@@ -1,7 +1,8 @@
 
 // ═══════════════ TrendPulse watcher (Cloudflare Worker) ═══════════════
 // Checks Kraken a few minutes after every 15m candle closes (needs one Cron Trigger "* * * * *"; minute 1 = gold,
-// 2 = BTC, 4 = S&P 500, 5 = Trend Pulse 4H gold, 6 = Trend Pulse 4H BTC, repeating every 15 minutes) and sends alerts: new BUY/SELL signals, TP 4H "move your stop"
+// 2 = BTC, 3 = gold breakouts, 4 = S&P 500, 5 = Trend Pulse 4H gold, 6 = Trend Pulse 4H BTC, 7 = BTC breakouts,
+// repeating every 15 minutes) and sends alerts: new BUY/SELL signals, TP 4H "move your stop"
 // steps and exits, and a heads-up before US news. Alerts go to:
 //   • your phones as notifications from the TrendPulse app (needs a KV namespace bound as TP; the app signs up), and/or
 //   • Telegram (optional: secrets BOT_TOKEN and CHAT_ID).
@@ -11,6 +12,7 @@
 //   RISK_USD   $ you risk per trade, used for the size in each alert. Default 20.
 //   NEWS_ALERTS "off" stops the heads-up before US news (CPI, jobs report, Fed).
 // New 15m signals pause from 1 h before to 1 h after US news (tested: it never hurt); TP 4H keeps running.
+// Gold and BTC 15m signals (Quick, TP15, Day breakout, 2-day breakout) only count with the 50-day trend (tested Dec 2026).
 // Prices: Kraken futures candles (gold = the real XAU/USD contract, the index price Kraken Prop uses). If Kraken
 // futures can't be reached, it falls back to Kraken spot (PAXG for gold). It also passes those futures candles to
 // the app at /k/... (browsers aren't allowed to read them from Kraken directly).
@@ -40,13 +42,13 @@ async function futOhlc(sym, iv, bars, tick) {
   if (!j.candles || !j.candles.length) throw new Error('Kraken futures sent no candles');
   return j.candles.map((x) => ({ t: x.time / 1000, o: +x.open, h: +x.high, l: +x.low, c: +x.close, v: +x.volume || 0 }));
 }
-// list = [[interval, bars, wantVolume?], ...] → { src: 'futures' | 'spot', c: [candles per interval] }
+// list = [[interval, bars, wantVolume? (true, or how many of the newest bars need volume)], ...] → { src: 'futures' | 'spot', c: [candles per interval] }
 async function getCandles(market, list) {
   const m = MARKET[market];
   try {
     const jobs = list.map(([iv, bars]) => futOhlc(m.fut, iv, bars));
     const vi = list.findIndex((x) => x[2]);
-    const tr = vi >= 0 ? futOhlc(m.fut, list[vi][0], list[vi][1], 'trade').catch(() => []) : null;
+    const tr = vi >= 0 ? futOhlc(m.fut, list[vi][0], typeof list[vi][2] === 'number' ? list[vi][2] : list[vi][1], 'trade').catch(() => []) : null;
     const c = await Promise.all(jobs);
     if (tr) { const vol = new Map((await tr).map((x) => [x.t, x.v])); for (const x of c[vi]) x.v = vol.get(x.t) || 0; }
     return { src: 'futures', c };
@@ -79,17 +81,18 @@ async function tg(env, chatId, text) {
 async function check(market, env, force) {
   const m = MARKET[market];
   const eurP = market === 'gold' ? ohlc('EURUSD', 15, 300).catch(() => []) : Promise.resolve([]);
-  const { src, c: [c15, c60, c240] } = await getCandles(market, [[15, 300, true], [60, 300], [240, 300]]);
+  const trendOn = market === 'gold' || market === 'btc';           // daily candles for the 50-day trend
+  const { src, c: [c15, c60, c240, c1d] } = await getCandles(market, [[15, 300, true], [60, 300], [240, 300], ...(trendOn ? [[1440, 300]] : [])]);
   const eur15 = await eurP;
   const now = Math.floor(Date.now() / 1000);
-  const r = TPE.analyze({ c15, c60, c240, eur15, market, now, mode: 'Quick', lite: true });
+  const r = TPE.analyze({ c15, c60, c240, c1d: c1d || [], eur15, market, now, mode: 'Quick', lite: true, noBrk: true });   // breakouts run at their own minute
   let scale = 1;
   if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0) scale = p / r.C[r.f].c; }
   const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
   const tag = m.edge ? '' : '\n<i>Practice only: no tested edge on this market at 15m.</i>';
-  const tpTag = m.edge ? '' : market === 'btc' ? '\n<i>Small edge: positive every year since 2023, but only just on the newest months.</i>' : tag;
+  const tpTag = m.edge || market === 'btc' ? '' : tag;               // BTC TP15 with the 50-day trend: profit factor 1.28 / 1.22 / 1.40
 
   // Trend Pulse 15: a new breakout signal on the candle that just closed
   const t = r.tp15;
@@ -120,7 +123,37 @@ async function check(market, env, force) {
   const status = `<b>${m.label}</b>: price ${fmt(r.C[r.f].c)} · Quick ${q.d === 1 ? 'BUY' : q.d === -1 ? 'SELL' : 'WAIT'} (score ${Math.round(q.conf)}${q.wc ? ', ' + q.wc.p.toFixed(0) + '% win chance' : ''}) · ` +
     (t.state === 'enter' ? `TP15 ${t.dir === 1 ? 'BUY' : 'SELL'} window open` : t.state === 'missed' ? 'TP15 trade running (missed)' :
       t.trendUp ? `TP15 waiting · BUY above ${fmt(t.trigHigh)}` : t.trendDn ? `TP15 waiting · SELL below ${fmt(t.trigLow)}` : 'TP15 waiting') +
+    (r.trend.on ? ` · 50-day trend ${r.trend.side === 1 ? 'up' : r.trend.side === -1 ? 'down' : 'unknown'}` : '') +
     (src === 'futures' ? ` · <i>${m.fut} futures prices</i>` : ' · <i>spot prices (futures unreachable)</i>');
+  return { msgs, status };
+}
+
+// Breakout brains (gold and BTC): their own run, 720 × 15m candles like the app, so open trades are seen the same way
+async function checkBrk(market, env, force) {
+  const m = MARKET[market];
+  const { src, c: [c15, c1d] } = await getCandles(market, [[15, 720], [1440, 300]]);
+  const now = Math.floor(Date.now() / 1000);
+  const b = TPE.breakouts({ c15, c1d, market, now });
+  let scale = 1;
+  if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
+  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  const k = c15[c15.length - 1].t + 900 > now ? c15.length - 2 : c15.length - 1, fresh = now - (c15[k].t + 900) < 600;
+  const msgs = [];
+  // a new signal on the candle that just closed (Day breakout: gold only)
+  const pc = (p, e) => (Math.abs(p - e) / e * 100).toFixed(2) + '%';
+  if (b) for (const [x, nm] of [[b.day, 'DAY BREAKOUT'], [b.two, '2-DAY BREAKOUT']]) {
+    const s = x.on ? x.newSig : null;
+    if (!s || !(fresh || force)) continue;
+    const buy = s.dir === 1;
+    msgs.push(`${buy ? '🟢 ▲' : '🔴 ▼'} <b>${nm} ${buy ? 'BUY' : 'SELL'} · ${m.label}</b>  with the 50-day trend\n` +
+      `Entry: <b>${fmt(s.e)}</b>  · within 15 min\nStop loss: ${fmt(s.sl)}  (−${pc(s.sl, s.e)})\n` +
+      (Number.isFinite(s.tp) ? `Take profit (${x.tpR}R): ${fmt(s.tp)}  (+${pc(s.tp, s.e)})\nClose after 8 days if nothing is hit.` :
+        x === b.day ? 'No target: close it at midnight UTC.' : `No target: close when a 15m candle closes past the last day's ${buy ? 'low' : 'high'} (8 days at most).`) +
+      `\nTested 2023–2026: ${x.rec.win.toFixed(0)}% won · average +${x.rec.avgR.toFixed(2)}R after fees`);
+  }
+
+  const status = `<b>${m.label} breakouts</b>: 50-day trend ${b.side === 1 ? 'up' : b.side === -1 ? 'down' : 'unknown'} · ` +
+    [[b.day, 'Day'], [b.two, '2-day']].filter(([x]) => x.on).map(([x, nm]) => `${nm} ${x.open ? (x.open.dir === 1 ? 'long' : 'short') + ' running' : x.state === 'done' ? 'done for today' : x.state === 'waiting' ? (b.side === 1 ? 'BUY above ' + fmt(x.up) : 'SELL below ' + fmt(x.dn)) : x.state}`).join(' · ');
   return { msgs, status };
 }
 
@@ -265,10 +298,10 @@ function marketsFor(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    // One "* * * * *" trigger is enough: the minute picks the job (1 gold, 2 BTC, 4 S&P, 5 TP 4H gold, 6 TP 4H BTC, then every 15 min).
+    // One "* * * * *" trigger is enough: the minute picks the job (1 gold, 2 BTC, 3 gold breakouts, 4 S&P, 5 TP 4H gold, 6 TP 4H BTC, 7 BTC breakouts, then every 15 min).
     // Separate triggers like "1-59/15 * * * *" still work too: their first digit picks the job.
     const cron = String(event.cron).trim(), now = Math.floor(Date.now() / 1000);
-    const first = cron[0] === '*' ? ({ 1: '1', 2: '2', 4: '4', 5: '5', 6: '6' })[new Date(event.scheduledTime || Date.now()).getUTCMinutes() % 15] : cron[0];
+    const first = cron[0] === '*' ? ({ 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7' })[new Date(event.scheduledTime || Date.now()).getUTCMinutes() % 15] : cron[0];
     if (!first) return;
     ctx.waitUntil((async () => {
       const subs = await readSubs(env);
@@ -282,6 +315,11 @@ export default {
       if (first === '1' && String(env.NEWS_ALERTS || '').toLowerCase() !== 'off') {   // news heads-up: once, from the gold run
         const heads = newsHeadsUp(now);
         if (heads) await deliver(null, [heads]);
+      }
+      if (first === '3' || first === '7') {
+        const mk = first === '3' ? 'gold' : 'btc';
+        if (wants(mk)) await deliver(mk, (await checkBrk(mk, env, false)).msgs);
+        return;
       }
       if (first === '5' || first === '6') {                                         // one market per run keeps each run light
         const mk = first === '5' ? 'gold' : 'btc';
@@ -362,7 +400,7 @@ export default {
           const { msgs, status } = await check(mk, env, true);
           if (tgOn(env) && marketsFor(env).includes(mk)) for (const text of msgs) await tg(env, env.CHAT_ID, text);
           lines.push(status);
-          if (mk === 'gold' || mk === 'btc') lines.push((await checkV3(mk, env, true)).status);
+          if (mk === 'gold' || mk === 'btc') { lines.push((await checkV3(mk, env, true)).status); lines.push((await checkBrk(mk, env, true)).status); }
         } catch (e) { lines.push(`<b>${MARKET[mk].label}</b>: couldn't reach Kraken (${String(e.message || e).replace(/[<>&]/g, '')})`); }
       }
       const nx = TPE.nextNews(Math.floor(Date.now() / 1000));

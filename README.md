@@ -60,3 +60,33 @@ Both 15m brains were replayed on every candle of Kraken history (BTC Dec 2022 �
 The chart uses TradingView Lightweight Charts™ v5.4.0, Copyright (c) 2026 TradingView, Inc., licensed under the Apache License 2.0 (`lib/lightweight-charts-LICENSE.txt`).
 - BTC TP15 (Dec 2026): 56 pre-set variations tested on the older 60% of 4 years of BTC 15m data, checked on the newest 40%. Kept: confidence 80%+ with a 3R target (was 60%+ and 2R). In the app's engine: 1,023 trades, +48R after fees (was −78R), positive every year 2023–2026, but only just on the unseen months (PF 1.08 older / 1.03 newest; worst losing stretch 30R). Labelled "small edge". Quick on BTC stays practice only: its best variation (score 85+ with the 4H trend) lost money in 2024 and 2025.
 - Accuracy tests (Dec 2026, gold Quick Strict, first candle of each run, old data to Aug 2025 / unseen after, after fees): (1) waiting for a limit entry 0.1–0.5 ATR better raised the average trade a little (unseen PF 1.55 → 1.62) but missed enough trades that total profit stayed the same or fell, so no change; (2) skipping New York hours, Fridays and Wednesdays looked good on old data but those were all profitable on unseen months, so no change; (3) signals where the 4H trend and the 15m SuperTrend agree averaged +0.33R on unseen months vs +0.13R for the rest (old data: +0.19R vs +0.15R); the rest still made money, so the app shows a "trends agree" badge instead of filtering; (4) the EUR/USD dollar check (Apr 2025 onward, the only history Kraken has) gave more signals of the same quality in both halves (+207.6R vs +159.9R, +76.5R vs +54.1R), so it stays.
+
+### Pro-trader strategies, combinations and the 50-day trend (Dec 2026)
+
+Lab: `lab/pro/` (numba simulator, entry at the signal candle's close, stop first inside a candle, Kraken Prop fees).
+Splits fixed in advance: choose settings on 2023-24, check on 2025, final exam on 2026 (looked at once; gold fell 17% and BTC 50% in 2026).
+
+- **11 strategies, 138 settings each, on gold and BTC 15m:** Turtle channel breakout, Larry Williams volatility breakout,
+  London breakout, London sweep, New York opening range, Raschke Holy Grail, Connors RSI-2, Turtle Soup, TTM squeeze,
+  VWAP pullback, Crabel NR7. Only the two breakout families held up after fees; pullback, reversal, session and mean-reversion ideas lost.
+- **Filters from those traders' ideas** on Quick and TP15 (Donchian state, day breakout, today's open, yesterday's midpoint,
+  ADX, 8-day trend, stretch, yesterday's candle, week's open, VWAP; 20/50-day averages; Turtle 20/55-day state):
+  short-term ones changed little. The **50-day average** was the one rule that helped both markets.
+- **Final exam, 2026** (profit factor, after fees):
+
+| | 2023-24 | 2025 | 2026 | trades a weekday (2026) |
+|---|---|---|---|---|
+| Gold now (Quick + TP15) | 1.04 | 1.80 | 1.33 | 3.5 |
+| Gold Quick + TP15 + Day breakout + 2-day breakout, with the 50-day trend (as built) | 1.05 | 2.24 | 1.49 | 3.7 |
+| BTC TP15 alone | 1.08 | 1.07 | 1.14 | 0.9 |
+| BTC TP15 + 2-day breakout + Day breakout, with the 50-day trend | 1.44 | 1.16 | 1.51 | 1.7 |
+
+  Real Kraken gold (PF_XAUUSD, Aug–Dec 2026): Quick + TP15 PF 1.15 (+33R) → all four with the trend rule PF 1.40 (+76R) at about the same number of trades.
+- **Per brain with the trend rule (2023-24 / 2025 / 2026):** gold Quick 1.01 / 2.50 / 1.43, gold TP15 0.93 / 1.86 / 1.36,
+  gold Day breakout 1.25 / 2.41 / 1.71, gold 2-day breakout 1.14 / 2.05 / 1.75; BTC TP15 1.28 / 1.22 / 1.40,
+  BTC 2-day breakout 1.81 / 1.19 / 2.24, BTC Day breakout 1.34 / 1.05 / 1.08 (switched off), BTC Quick 1.11 / 0.94 / 1.42 (practice only).
+- **Rejected:** a "13+ of 15 ideas agree" filter (PF 1.61 on gold 2026 but a third fewer trades; most of its effect is the trend rule),
+  one trade at a time across brains (1.0 trade a day, PF 1.34), Saturday gold (real gold's 15m candles move 0.03% on Saturday vs 0.15% on weekdays; the round trip costs 0.04%).
+- **Cross-check:** the app's engine and the lab give the same trades for the new brains over all history (gold Day breakout 515 of 516, 2-day 265 of 265 plus 1, BTC 2-day 293 of 293; R identical).
+- Win-chance tables for Quick and TP15 on gold and BTC were rebuilt with the trend rule.
+- Watcher: breakout alerts run at their own minute (3 = gold, 7 = BTC) so every run stays light (about 5 ms; the 15m runs about 9 ms, as before).

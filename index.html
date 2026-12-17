@@ -100,7 +100,7 @@ footer a{color:var(--cyan)}
 </style>
 <header class="top">
   <div class="hello"><div class="hdate" id="hDate">TrendPulse</div><h1 class="hgreet" id="hGreet">Hello, trader</h1></div>
-  <div class="topbtns"><button class="helpbtn" id="calcBtn" aria-label="Trade calculator"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/></svg></button><button class="helpbtn" id="helpBtn" aria-label="How to read this">?</button></div>
+  <div class="topbtns"><button class="helpbtn" id="histBtn" aria-label="Signal history"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button><button class="helpbtn" id="calcBtn" aria-label="Trade calculator"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/></svg></button><button class="helpbtn" id="helpBtn" aria-label="How to read this">?</button></div>
 </header>
 <div class="mkts" id="mkt"><button data-m="gold" class="on">Gold</button><button data-m="btc">BTC</button><button data-m="spx">S&amp;P 500</button></div>
 <section class="price">
@@ -113,8 +113,8 @@ footer a{color:var(--cyan)}
   <button data-t="quick" class="on"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Quick</button>
   <button data-t="tp15"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>TP 15</button>
   <button class="navscan" id="navScan" aria-label="Scan now"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></button>
+  <button data-t="brk"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg>Breakout</button>
   <button data-t="v3"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l9 9-9 9-9-9z"/></svg>TP 4H</button>
-  <button data-t="hist"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>History</button>
 </nav>
 
 <style>
@@ -202,6 +202,11 @@ h3{margin:0 0 10px;font-size:13px;letter-spacing:.06em;color:var(--cyan)}
   <button class="rescan" id="scanBtn2">⟳ Scan now</button>
   <div class="stale" id="tStale">A new candle has closed · tap Scan now to update</div>
   <div id="tOut"><p class="idle">Tap <b>Scan now</b> to replay Trend Pulse 15 on the latest candles. You'll see whether there's a trade to enter right now, the trigger price to watch, and how the last 7 days went.</p></div>
+</section>
+<section id="brk" hidden>
+  <button class="rescan" id="scanBtn5">⟳ Scan now</button>
+  <div class="stale" id="bStale">A new candle has closed · tap Scan now to update</div>
+  <div id="bOut"><p class="idle">Tap <b>Scan now</b> for the two breakout brains: the Day breakout and the 2-day breakout, both only with the 50-day trend.</p></div>
 </section>
 <section id="v3" hidden>
   <button class="rescan" id="scanBtn3">⟳ Scan now</button>
@@ -319,14 +324,25 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 <li><b>MISSED</b>: the trade is running but it's too late to join.</li>
 </ul>
 
+<h4>The 50-day trend rule</h4>
+<p>On gold and BTC, every 15m brain (Quick, TP 15 and both breakouts) only gives <b class="up">BUY</b> signals while price is above the average of the last 50 daily closes, and only <b class="dn">SELL</b> signals below it. A signal against it is skipped and Quick says so. Tested on Kraken data 2023–2026, it raised gold's profit factor in 2026 from 1.36 to 1.49 and BTC's from 1.21 to 1.51. On gold it cost a little in 2023–24, which is why it's listed in your choices sheet.</p>
+
+<h4>↗ Breakout</h4>
+<p>Two brains from famous traders, both one trade at a time, Monday–Friday, paused around US news, and only with the 50-day trend:</p>
+<ul>
+<li><b>Day breakout</b> (Larry Williams): the day's first 15m close beyond today's open ± 30% of yesterday's range. Stop: half of yesterday's range. No target: close the trade at midnight UTC. At most one a day. On for gold; off for BTC, where it barely beat the fees.</li>
+<li><b>2-day breakout</b> (the Turtles): a 15m close beyond the highest high or lowest low of the last 2 days. Gold: stop 5 ATR, target 3R. BTC: stop 3 ATR and no target; close when a 15m candle closes past the last day's opposite low/high. Either way, close after 8 days at most.</li>
+<li><b>BUY NOW / SELL NOW</b> appears for the 15 minutes after the signal candle closes. After that the card shows the trade running, its stop and its profit so far.</li>
+</ul>
+
 <h4>◆ TP 4H</h4>
 <p>The 4-hour trend version (v3.1), for gold and BTC. It needs the 4H trend, the daily trend and a strong move (ADX) to agree. Target 5R, a 3-step stop ladder, and it exits if the 4H trend flips. The alert box tells you when to move your stop.</p>
 
 <h4>⤢ Full chart</h4>
 <p>Tap <b>⤢ Full chart</b> on any small chart. Pinch (or scroll) to zoom, drag to move back in time, and hold a finger on a candle to read its prices at the top. Switch between 15m, 1H, 4H and 1D. Lines show the current trade (entry, target, stop, ladder steps); arrows show past signals with their result. <b>Latest</b> jumps back to now.</p>
 
-<h4>☰ History</h4>
-<p>Every signal the rules gave on the recent candles (TP 4H: its last months), with ✓ or ✕ and the result in R after fees. Filter by brain at the top. It's worked out afterwards from the candles, so it's a replay, not proof.</p>
+<h4>🕒 History</h4>
+<p>Tap the clock at the top. Every signal the rules gave on the recent candles (TP 4H: its last months), with ✓ or ✕ and the result in R after fees. Filter by brain at the top. It's worked out afterwards from the candles, so it's a replay, not proof.</p>
 
 <h4>Colours and labels</h4>
 <p><b class="up">Green</b> = up / win, <b class="dn">red</b> = down / loss, <b class="au">yellow</b> = careful. A green box under a signal means that setting made money on months of data it was never tuned on; a yellow "practice only" box means it didn't beat the fees.</p>
@@ -343,8 +359,8 @@ footer{margin-top:18px;font-size:12px;color:var(--mute);text-align:center;line-h
 </div>
 
 </div>
-<script src="engine.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="engine.js?v=22"></script>
+<script src="app.js?v=22"></script>
 <style>
 /* ───── Theme: deep violet night, glowing orbs, gradient pills ───── */
 :root{--bg:#0B0614;--panel:#150E24;--panel2:#1E1630;--line:#2A1F40;--ink:#F4EEFF;--mute:#B7A8D6;--bull:#7CF5C8;--bear:#FF8FA3;--gold:#FFB48A;--cyan:#C9B8FF;--dark:#07040D;
@@ -359,6 +375,16 @@ button:focus-visible,a:focus-visible{outline:2px solid #FF9A4C;outline-offset:2p
 .hgreet{margin:2px 0 0;font:700 24px/1.15 var(--disp);letter-spacing:-.02em}
 .helpbtn{width:44px;height:44px;display:grid;place-items:center;border:1px solid #2E2244;background:#171026;color:var(--ink);font:800 17px var(--disp)}
 #helpBtn{background:var(--grad);border:0;color:#1A0B2E}
+#histBtn,#calcBtn{color:var(--ink)}#histBtn.on{border-color:rgba(201,184,255,.8);box-shadow:0 0 0 2px rgba(201,184,255,.35)}
+.bigtrend{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;margin-bottom:12px;border:1px solid var(--line);background:var(--panel)}
+.bigtrend .arw{font:800 26px var(--num);flex:none}
+.bigtrend b{display:block;font-size:15px}
+.bigtrend span{font-size:12px;color:var(--mute)}
+.bcard h2{margin:0;font:800 19px var(--ui);color:var(--ink)}
+.bcard .bsub{font-size:12px;color:var(--mute);margin:2px 0 12px}
+.bstate{font:800 24px var(--ui);line-height:1.1}
+.rec{font-size:12px;color:var(--mute);margin-top:10px;line-height:1.5}
+.chip.big{color:var(--cyan)}
 .mkts{background:none;border:0;padding:0;gap:8px;margin-bottom:14px}
 .mkts button{min-height:42px;border-radius:999px;border:1px solid #2E2244;background:#140D22;color:var(--mute);font:700 13px var(--ui)}
 .mkts button.on{background:var(--ink);border-color:var(--ink);color:#140A24;font-weight:800;box-shadow:none}
