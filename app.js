@@ -14,7 +14,7 @@
       src: 'Gold signals are worked out on Kraken’s PAXG/USD candles (1 PAXG = 1 oz of gold) and shown in Kraken gold prices.' },
     btc: { pair: 'XBTUSD', fut: 'PF_XBTUSD', futName: 'bitcoin', ws: 'PF_XBTUSD', name: 'Kraken bitcoin · BTC/USD', dp: 1, word: 'bitcoin', edge: false, unit: 'BTC', qdp: 4, fee: 0.04,
       quickTest: 'Practice only: on 4 years of Kraken BTC, Quick came out about break-even after fees. For BTC, use TP 4H.',
-      tpTest: 'Practice only: on 4 years of Kraken BTC no 15m setting beat the fees. For BTC, use TP 4H.',
+      tpTest: 'Small edge only: on 4 years of Kraken BTC, confidence 80%+ with a 3R target made money in every year 2023–2026 (+48R in total, after fees), but only just on the newest months (profit factor 1.03). Better than before, not as solid as gold. For BTC, TP 4H is still the strongest.',
       v3: 'Tested on 5.4 years of Kraken BTC (Jul 2021 – Dec 2026): 128 trades, profit factor 1.60, +43.6R after fees, every year profitable.', src: 'Bitcoin signals use Kraken’s BTC/USD candles.' },
     spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', fut: 'PF_SPYXUSD', futName: 'S&P 500 (SPYx perpetual)', ws: 'PF_SPYXUSD', name: 'Kraken S&P 500 · SPYx', dp: 2, word: 'the S&P 500', edge: false, unit: 'SPYx', qdp: 2, fee: 0.04,
       quickTest: 'Practice only: on a year of Kraken S&P data no 15m setting beat the fees.',
@@ -204,7 +204,7 @@
     const n = wc.n.toLocaleString('en-US');
     const flat = brain === 'quick' && S.market === 'btc' ? ' On BTC the score doesn\u2019t change the odds.' : '';
     return `${ifTaken ? 'If taken: ' : ''}${wc.p.toFixed(0)}% of ${n} past ${MK[S.market].word} signals scored ${wc.lo}–${wc.hi} won · average ${r} per trade after fees (${wc.span}).${flat} ` +
-      `<span class="mu">${brain === 'quick' ? 'Wins include trades closed by the stop ladder at a locked profit, so watch the average result.' : 'Targets are 2× the stop, so about 36% wins breaks even.'}</span>`;
+      `<span class="mu">${brain === 'quick' ? 'Wins include trades closed by the stop ladder at a locked profit, so watch the average result.' : (S.market === 'btc' ? 'Targets are 3× the stop, so about 27% wins breaks even.' : 'Targets are 2× the stop, so about 36% wins breaks even.')}</span>`;
   }
 
   // ───── Quick scan screen ─────
@@ -294,8 +294,8 @@
       `<div class="rows" style="margin-top:8px"><div class="row"><span class="k">Confidence 60%+</span><span class="v">${wr(t.hiW, hiT)} win · ${hiT} trades</span></div>` +
       `<div class="row"><span class="k">Confidence under 60%</span><span class="v">${wr(t.loW, loT)} win · ${loT} trades</span></div>` +
       (t.last ? `<div class="row"><span class="k">Last finished trade</span><span class="v ${t.last.win ? 'up' : 'dn'}">${t.last.win ? '✓ TP' : '✕ SL'} · ${t.last.pct >= 0 ? '+' : '−'}${Math.abs(t.last.pct).toFixed(2)}%</span></div>` : '') +
-      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side). Rules: stop 3 ATR, target 2R, confidence 60%+, no weekends, no new signals 1 h either side of US news.</div>` +
-      `<div class="edge ${MK[S.market].edge ? 'ok' : 'no'}">${MK[S.market].tpTest}</div></div>`;
+      `</div><div class="mu" style="font-size:12px;margin-top:8px">Totals add up each trade's % move after Kraken Prop fees (${t.fee}% per side). Rules: stop 3 ATR, target ${S.market === 'btc' ? '3R, confidence 80%+' : '2R, confidence 60%+'}, no weekends, no new signals 1 h either side of US news.</div>` +
+      `<div class="edge ${MK[S.market].edge || MK[S.market].tpEdge ? 'ok' : 'no'}">${MK[S.market].tpTest}</div></div>`;
     out.innerHTML = html;
     drawTPChart();
   }

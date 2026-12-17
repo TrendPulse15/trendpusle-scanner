@@ -89,6 +89,7 @@ async function check(market, env, force) {
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
   const tag = m.edge ? '' : '\n<i>Practice only: no tested edge on this market at 15m.</i>';
+  const tpTag = m.edge ? '' : market === 'btc' ? '\n<i>Small edge: positive every year since 2023, but only just on the newest months.</i>' : tag;
 
   // Trend Pulse 15: a new breakout signal on the candle that just closed
   const t = r.tp15;
@@ -100,7 +101,7 @@ async function check(market, env, force) {
       `Entry: <b>${fmt(t.entry)}</b>  · enter within 60 min\n` +
       `Take profit: ${fmt(t.tp)}  (+${t.tpPct.toFixed(2)}%)\n` +
       `Stop loss: ${fmt(t.sl)}  (−${t.slPct.toFixed(2)}%)\n` +
-      `Too late past: ${fmt(t.late)}` + sizeLine(m, env, t.entry * scale, t.sl * scale) + tag);
+      `Too late past: ${fmt(t.late)}` + sizeLine(m, env, t.entry * scale, t.sl * scale) + tpTag);
   }
 
   // Quick scan: only strong (grade A by default) BUY/SELL on the candle that just closed

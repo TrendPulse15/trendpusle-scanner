@@ -130,7 +130,7 @@
   // ───── Win chance: how often past signals with the same score actually won (after fees) ─────
   // Built Dec 2026 from every signal on Kraken history under the current rules: [from, to, win %, signals, avg R]
   // Checked on months it wasn't built from: within about ±4 points for most bands (S&P rougher: one year of data).
-  const CAL = {"quick":{"gold":[[40,50,43.1,7219,0.015],[50,60,47.3,5855,0.147],[60,70,47.3,4118,0.147],[70,75,47.3,1342,0.147],[75,80,49.9,697,0.246],[80,90,49.9,971,0.246],[90,101,49.9,305,0.262]],"btc":[[40,50,41.1,7396,-0.025],[50,60,41.1,7267,-0.025],[60,70,42.5,6165,-0.007],[70,75,42.5,2797,0.013],[75,80,42.5,2171,0.013],[80,90,42.5,3338,0.019],[90,101,42.5,2925,0.019]],"spx":[[40,50,37.7,2214,-0.279],[50,60,37.7,1669,-0.279],[60,70,37.7,1177,-0.271],[70,75,37.7,458,-0.237],[75,80,37.7,295,-0.184],[80,90,42.3,414,-0.184],[90,101,43.2,269,-0.093]]},"tp15":{"gold":[[60,70,37.9,454,0.025],[70,80,42.7,280,0.187],[80,90,42.7,188,0.187],[90,101,44.4,120,0.256]],"btc":[[60,70,30.7,314,-0.183],[70,80,33.8,319,-0.076],[80,90,35.5,309,-0.009],[90,101,40.2,589,0.136]],"spx":[[60,70,29.0,103,-0.357],[70,80,41.6,51,0.035],[80,90,41.6,40,0.035],[90,101,41.7,45,0.076]]},"span":{"gold":"Aug 2023 \u2013 Dec 2026","btc":"Dec 2022 \u2013 Dec 2026","spx":"Dec 2025 \u2013 Dec 2026"},"v3":{"btc":[44.5,128,0.341,"Jul 2021 \u2013 Dec 2026"],"gold":[47.7,88,0.44,"Aug 2023 \u2013 Dec 2026"]}};
+  const CAL = {"quick":{"gold":[[40,50,43.1,7219,0.015],[50,60,47.3,5855,0.147],[60,70,47.3,4118,0.147],[70,75,47.3,1342,0.147],[75,80,49.9,697,0.246],[80,90,49.9,971,0.246],[90,101,49.9,305,0.262]],"btc":[[40,50,41.1,7396,-0.025],[50,60,41.1,7267,-0.025],[60,70,42.5,6165,-0.007],[70,75,42.5,2797,0.013],[75,80,42.5,2171,0.013],[80,90,42.5,3338,0.019],[90,101,42.5,2925,0.019]],"spx":[[40,50,37.7,2214,-0.279],[50,60,37.7,1669,-0.279],[60,70,37.7,1177,-0.271],[70,75,37.7,458,-0.237],[75,80,37.7,295,-0.184],[80,90,42.3,414,-0.184],[90,101,43.2,269,-0.093]]},"tp15":{"gold":[[60,70,37.9,454,0.025],[70,80,42.7,280,0.187],[80,90,42.7,188,0.187],[90,101,44.4,120,0.256]],"btc":[[80,101,29.0,976,0.07]],"spx":[[60,70,29.0,103,-0.357],[70,80,41.6,51,0.035],[80,90,41.6,40,0.035],[90,101,41.7,45,0.076]]},"span":{"gold":"Aug 2023 \u2013 Dec 2026","btc":"Dec 2022 \u2013 Dec 2026","spx":"Dec 2025 \u2013 Dec 2026"},"v3":{"btc":[44.5,128,0.341,"Jul 2021 \u2013 Dec 2026"],"gold":[47.7,88,0.44,"Aug 2023 \u2013 Dec 2026"]}};
   function winChance(brain, market, score) {
     const rows = CAL[brain] && CAL[brain][market];
     if (!rows || !fin(score)) return null;
@@ -160,6 +160,9 @@
 
   // ───── Main analysis ─────
   function analyze(o) {
+    // TP15 settings per market. BTC (tested Dec 2026 on 4 years): only confidence 80%+ with a 3R target made money
+    // on unseen months and in every year; gold and S&P keep 60%+ and 2R.
+    const TPC = o.market === 'btc' ? { minConf: 80, rr: 3 } : { minConf: 60, rr: 2 };
     const { c15: C, c60, c240, eur15, market, now } = o;
     const isGold = market === 'gold';
     const isIndex = market === 'spx';
@@ -254,7 +257,7 @@
         stUp, stDn, hh, ll, atr10: a10, atr14: atr14[i], confUp, confDn,
         longCond: stUp && x.c > hh, shortCond: stDn && x.c < ll,
         // tested filters (Dec 2026 research): only confidence 60%+, no weekends, no US news pause
-        tpLong: stUp && x.c > hh && confUp >= 60 && !ss.wkd && !news, tpShort: stDn && x.c < ll && confDn >= 60 && !ss.wkd && !news });
+        tpLong: stUp && x.c > hh && confUp >= TPC.minConf && !ss.wkd && !news, tpShort: stDn && x.c < ll && confDn >= TPC.minConf && !ss.wkd && !news });
     }
 
     return { C, F, k, f, forming, thr, mode, isGold, ema21: e21, quick: quickVerdict(), tp15: tp15Sim(), quickHist: o.lite ? [] : quickHistory(),
@@ -308,7 +311,7 @@
 
     // ───── Trend Pulse 15: replay the indicator's one-trade-at-a-time logic ─────
     function tp15Sim() {
-      const slMult = 3, rr = 2, latePct = 50, maxBars = 4;   // tested: target 2R (was 1R)
+      const slMult = 3, rr = TPC.rr, latePct = 50, maxBars = 4;   // tested: gold/S&P target 2R, BTC 3R
       const fee = isGold ? 0.02 : 0.04;
       let tDir = 0, tE = N, tSL = N, tTP = N, tBar = -1, tTime = 0, tConf = N, zoneOn = false, missReason = '';
       let since = C[Math.max(60, fStart)].t, sinceApprox = false, sinceAtLeast = true;   // when the current state began
@@ -553,6 +556,7 @@ async function check(market, env, force) {
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
   const tag = m.edge ? '' : '\n<i>Practice only: no tested edge on this market at 15m.</i>';
+  const tpTag = m.edge ? '' : market === 'btc' ? '\n<i>Small edge: positive every year since 2023, but only just on the newest months.</i>' : tag;
 
   // Trend Pulse 15: a new breakout signal on the candle that just closed
   const t = r.tp15;
@@ -564,7 +568,7 @@ async function check(market, env, force) {
       `Entry: <b>${fmt(t.entry)}</b>  · enter within 60 min\n` +
       `Take profit: ${fmt(t.tp)}  (+${t.tpPct.toFixed(2)}%)\n` +
       `Stop loss: ${fmt(t.sl)}  (−${t.slPct.toFixed(2)}%)\n` +
-      `Too late past: ${fmt(t.late)}` + sizeLine(m, env, t.entry * scale, t.sl * scale) + tag);
+      `Too late past: ${fmt(t.late)}` + sizeLine(m, env, t.entry * scale, t.sl * scale) + tpTag);
   }
 
   // Quick scan: only strong (grade A by default) BUY/SELL on the candle that just closed
