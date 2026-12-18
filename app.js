@@ -246,12 +246,9 @@
       `<div class="since num" id="qSince"></div></div></div>` +
       `<div class="card rows"><div class="row"><span class="k">Best entry</span><span class="v" id="qEntry"></span></div>` +
       `<div class="row"><span class="k">Valid for</span><span class="v num" id="qValid"></span></div>` +
-      `<div class="tiles"><div class="tile"><div class="k">Target</div><div class="v num up">${d ? '+' + q.tpPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.tp)) : 'no trade'}</div></div>` +
-      `<div class="tile"><div class="k">Stop</div><div class="v num dn">${d ? '−' + q.slPct.toFixed(2) + '%' : '—'}</div><div class="s num">${d ? fmt(disp(q.sl)) : 'no trade'}</div></div></div>` +
-      (d ? `<div class="steps">${q.steps.map((s, i) => `<div>at ${fmt(disp(s.trigP))}<b>stop → ${fmt(disp(s.lockP))}</b></div>`).join('')}</div>` +
-        `<div class="mu" style="font-size:12px;margin-top:8px">Stop ladder: when price reaches each level, move your stop there (locks +0.5R, +1.5R, +2.5R). If nothing is hit, close the trade after ${q.holdH} hours.</div>` : '') +
+      (d ? quickPlan(q, d) : `<div class="row"><span class="k">Stop and profit steps</span><span class="v mu">appear with a BUY or SELL</span></div>`) +
       `<div class="edge ${MK[S.market].edge && S.mode === 'Strict' ? 'ok' : 'no'}">${MK[S.market].edge && S.mode !== 'Strict' ? MK[S.market].quickOther : MK[S.market].quickTest}</div></div>` +
-      chartBox('qChart', d ? 'Entry, target and stop' : 'Price and pulse line') +
+      chartBox('qChart', d ? 'Entry, stop, first profit lock and stretch target' : 'Price and pulse line') +
       `<details${store.get('whyOpen', false) ? ' open' : ''} id="whyBox"><summary>Why ${word}?</summary><div class="why">${why.map((w) => `<div><span>${w[0]}</span>${w[1]}<span class="num">${w[2]}</span></div>`).join('')}</div></details>`;
     $('#whyBox').addEventListener('toggle', (e) => store.set('whyOpen', e.target.open));
     out.insertAdjacentHTML('beforeend', weekCard());
@@ -308,6 +305,20 @@
       `<div class="edge ${MK[S.market].edge || MK[S.market].tpEdge ? 'ok' : 'no'}">${MK[S.market].tpTest}</div></div>`;
     out.innerHTML = html;
     drawTPChart();
+  }
+
+  // ───── Quick's exit plan, shown as what actually happens (Dec 2026) ─────
+  // Backtest, Strict + 50-day trend, after fees: the 4R target is a stretch that few trades reach; most of the profit
+  // comes from moving the stop up behind the price, and from the 24 h close. Tighter exits all made less money.
+  const QUICK_ENDS = { gold: { stretch: 10, locked: 26, time: 19, stop: 45 }, btc: { stretch: 8, locked: 29, time: 10, stop: 52 } };
+  function quickPlan(q, d) {
+    const sl = q.slPct, p = (x) => `+${x.toFixed(2)}%`, ends = QUICK_ENDS[S.market];   // as the trade's profit, BUY or SELL
+    const rows = [`<div class="row"><span class="k">Stop</span><span class="v num dn">−${sl.toFixed(2)}% · ${fmt(disp(q.sl))}</span></div>`];
+    q.steps.forEach((st, i) => rows.push(`<div class="row"><span class="k">${i === 0 ? 'Lock profit: when up' : 'When up'} <span class="num up">${p(st.trig * sl)}</span> <span class="mu num">(${fmt(disp(st.trigP))})</span></span>` +
+      `<span class="v num">stop → <b class="up">${p(st.lock * sl)}</b></span></div>`));
+    rows.push(`<div class="row"><span class="k">Stretch target <span class="mu">${ends ? `· about 1 in ${Math.round(100 / ends.stretch)} trades reach it` : '· few trades reach it'}</span></span><span class="v num up">${p(q.tpPct)} · ${fmt(disp(q.tp))}</span></div>`);
+    rows.push(`<div class="row"><span class="k">Still open after ${q.holdH} h</span><span class="v">close it</span></div>`);
+    return rows.join('') + (ends ? `<div class="mu" style="font-size:12px;margin-top:8px;line-height:1.5">How ${MK[S.market].word} Quick trades ended in 2023–2026 tests: ${ends.locked}% closed by the moved stop with profit locked, ${ends.time}% at the ${q.holdH} h close, ${ends.stretch}% at the stretch target, ${ends.stop}% at the first stop.</div>` : '');
   }
 
   // ───── 50-day trend wording ─────
@@ -650,7 +661,7 @@
   function drawQuickChart() {
     const q = S.res.quick, L = [];
     if (q.d) {
-      L.push({ p: q.tp, c: HEX.up, t: 'TARGET' }, { p: q.sl, c: HEX.dn, t: 'STOP' }, { p: q.edge, c: HEX.cy, t: 'ENTRY ≤', dash: [5, 4] });
+      L.push({ p: q.tp, c: HEX.up, t: 'STRETCH', dash: [3, 5] }, { p: q.steps[0].trigP, c: HEX.up, t: 'LOCK', dash: [5, 4] }, { p: q.sl, c: HEX.dn, t: 'STOP' }, { p: q.edge, c: HEX.cy, t: 'ENTRY ≤', dash: [5, 4] });
       L.forEach((x) => { x.from = S.res.k; });
     }
     drawChart('qChart', L, []);
@@ -975,7 +986,7 @@
     const r = S.res, L = [], add = (p, title, color, style) => { if (fin(p)) L.push({ price: disp(p), title, color, lineStyle: style, lineWidth: 1, axisLabelVisible: true }); };
     const tab = S.tab;
     if (tab === 'quick' && r.quick.d) {
-      const q = r.quick; add(q.ref, 'Entry', '#C9B8FF', 2); add(q.tp, 'Target', '#7CF5C8', 0); add(q.sl, 'Stop', '#FF8FA3', 0);
+      const q = r.quick; add(q.ref, 'Entry', '#C9B8FF', 2); add(q.tp, 'Stretch target', '#7CF5C8', 2); add(q.sl, 'Stop', '#FF8FA3', 0);
       q.steps.forEach((s, i) => add(s.trigP, `Step ${i + 1} → stop ${fmt(disp(s.lockP))}`, 'rgba(183,168,214,.8)', 1));
     } else if (tab === 'tp15') {
       const t = r.tp15;
