@@ -74,6 +74,13 @@ async function getCandles(market, list) {
   }
 }
 
+// 1,234.56 — same as toLocaleString('en-US'), without the slow first call of the built-in formatter (CPU limit)
+function money(x, dp) {
+  if (!Number.isFinite(x)) return '–';
+  const [i, f] = Math.abs(x).toFixed(dp).split('.');
+  return (x < 0 && +x.toFixed(dp) !== 0 ? '-' : '') + i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (f ? '.' + f : '');
+}
+
 // When Kraken's gold index can't be read, gold prices in alerts are PAXG (the gold token): say so, the % distances still hold.
 function spotNote(msgs, market, src, scale) {
   if (market !== 'gold' || src !== 'spot' || scale !== 1) return msgs;
@@ -112,7 +119,7 @@ async function check(market, env, force) {
   const r = TPE.analyze({ c15, c60, c240, c1d: c1d || [], eur15, market, now, mode: 'Quick', lite: true, noBrk: true });   // breakouts run at their own minute
   let scale = 1;
   if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0) scale = p / r.C[r.f].c; }
-  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  const fmt = (x) => money(x * scale, m.dp);
   const fresh = now - (r.C[r.k].t + 900) < 600;          // the candle that just closed
   const msgs = [];
   const tag = m.edge ? '' : '\n<i>Practice only: no tested edge on this market at 15m.</i>';
@@ -160,7 +167,7 @@ async function checkBrk(market, env, force) {
   const b = TPE.breakouts({ c15, c1d, market, now });
   let scale = 1;
   if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
-  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  const fmt = (x) => money(x * scale, m.dp);
   const k = c15[c15.length - 1].t + 900 > now ? c15.length - 2 : c15.length - 1, fresh = now - (c15[k].t + 900) < 600;
   const msgs = [];
   // a new signal on the candle that just closed (Day breakout: gold only)
@@ -303,7 +310,7 @@ async function checkV3(market, env, force) {
   const v = TPE.analyzeV3({ c15, c240, c1d, now, market });
   let scale = 1;
   if (src === 'spot' && m.index) { const p = await indexPrice(m.index); if (p > 0 && c15.length) scale = p / c15[c15.length - 1].c; }
-  const fmt = (x) => (x * scale).toLocaleString('en-US', { minimumFractionDigits: m.dp, maximumFractionDigits: m.dp });
+  const fmt = (x) => money(x * scale, m.dp);
   const pc = (a, b) => (Math.abs(a - b) / b * 100).toFixed(2) + '%';
   const msgs = [];
   const recent = v.events.filter((e) => e.t > now - 900 && e.t <= now);
@@ -333,7 +340,7 @@ function sizeLine(m, env, entry, stop) {
   const risk = +(env.RISK_USD || 20), fee = m.fee / 100, dist = Math.abs(entry - stop);
   if (!(risk > 0) || !(dist > 0)) return '';
   const qty = risk / (dist + fee * (entry + stop));
-  return `\nSize at $${risk} risk: <b>${qty.toFixed(m.qdp)} ${m.unit}</b> (≈ $${Math.round(qty * entry).toLocaleString('en-US')} position)`;
+  return `\nSize at $${risk} risk: <b>${qty.toFixed(m.qdp)} ${m.unit}</b> (≈ $${money(Math.round(qty * entry), 0)} position)`;
 }
 
 function marketsFor(env) {
