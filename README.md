@@ -90,3 +90,12 @@ Splits fixed in advance: choose settings on 2023-24, check on 2025, final exam o
 - **Cross-check:** the app's engine and the lab give the same trades for the new brains over all history (gold Day breakout 515 of 516, 2-day 265 of 265 plus 1, BTC 2-day 293 of 293; R identical).
 - Win-chance tables for Quick and TP15 on gold and BTC were rebuilt with the trend rule.
 - Watcher: breakout alerts run at their own minute (3 = gold, 7 = BTC) so every run stays light (about 5 ms; the 15m runs about 9 ms, as before).
+
+### Watcher fix (Dec 18 2026)
+
+From Cloudflare Workers, Kraken refuses every futures request and every spot request with a start time (`error code: 526`),
+so every watcher run since setup crashed before it could send an alert (the app's `/k/` futures route got the same error,
+and the app quietly used spot prices). Kraken does answer "the latest candles" (spot OHLC with no `since`) from its cache,
+fresh to the minute, so the watcher now asks for those and keeps the newest bars. Futures are skipped for 6 h after a refusal,
+every Kraken error is caught instead of crashing the run, and the phone is told once if prices stay unreachable for 45 minutes
+(and again when they're back). Gold alert prices are PAXG when the gold index can't be read, and say so; the % distances hold.
