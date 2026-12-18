@@ -628,27 +628,42 @@ const MARKET = {
   spx: { pair: 'SPYxUSD', ac: 'tokenized_asset', fut: 'PF_SPYXUSD', label: 'S&P 500 (SPYx)', dp: 2, min: '4', unit: 'SPYx', qdp: 2, fee: 0.04 },
 };
 
+// Kraken addresses. Every Kraken call goes through kjson(), which turns a non-JSON or error reply into a clear error
+// instead of a crash (Dec 2026: Kraken answered this watcher with "error code: 526" pages and every run died).
+const FUT_HOST = 'https://futures.kraken.com', SPOT_HOST = 'https://api.kraken.com';
+const KH = { Accept: 'application/json', 'User-Agent': 'TrendPulse-watcher/1.1 (+https://trendpulse15.github.io/trendpusle-scanner/)' };
+async function kjson(url) {
+  const r = await fetch(url, { headers: KH });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`Kraken ${r.status} from ${new URL(url).host}: ${t.slice(0, 60).replace(/\s+/g, ' ')}`);
+  try { return JSON.parse(t); } catch (e) { throw new Error(`Kraken sent no data from ${new URL(url).host}: ${t.slice(0, 60).replace(/\s+/g, ' ')}`); }
+}
+// Dec 2026: from Cloudflare, Kraken refuses every futures request and every spot request with a start time
+// ("error code: 526"), but answers "the latest candles" (no start time) from its cache, fresh to the minute.
+// So the watcher asks for the latest 720 candles and keeps the newest `bars` of them.
 async function ohlc(pair, iv, bars, ac) {
-  const since = Math.floor(Date.now() / 1000) - bars * iv * 60;
-  const r = await fetch(`https://api.kraken.com/0/public/OHLC?pair=${pair}&interval=${iv}&since=${since}${ac ? '&asset_class=' + ac : ''}`);
-  const j = await r.json();
+  const j = await kjson(`${SPOT_HOST}/0/public/OHLC?pair=${pair}&interval=${iv}${ac ? '&asset_class=' + ac : ''}`);
   if (j.error && j.error.length) throw new Error('Kraken: ' + j.error.join(', '));
   const key = Object.keys(j.result).find((k) => k !== 'last');
-  return j.result[key].map((a) => ({ t: a[0], o: +a[1], h: +a[2], l: +a[3], c: +a[4], v: +a[6] }));
+  const c = j.result[key].map((a) => ({ t: a[0], o: +a[1], h: +a[2], l: +a[3], c: +a[4], v: +a[6] }));
+  if (!c.length || Date.now() / 1000 - c[c.length - 1].t > 3 * iv * 60 + 600) throw new Error(`Kraken ${pair} ${iv}m candles are out of date`);
+  return c.slice(-bars);
 }
 
 // Kraken futures candles. tick 'spot' = the index price, 'trade' = the contract's own trades (used for volume).
 const RES = { 15: '15m', 60: '1h', 240: '4h', 1440: '1d' };
 async function futOhlc(sym, iv, bars, tick) {
   const from = Math.floor(Date.now() / 1000) - bars * iv * 60;
-  const j = await (await fetch(`https://futures.kraken.com/api/charts/v1/${tick || 'spot'}/${sym}/${RES[iv]}?from=${from}`)).json();
+  const j = await kjson(`${FUT_HOST}/api/charts/v1/${tick || 'spot'}/${sym}/${RES[iv]}?from=${from}`);
   if (!j.candles || !j.candles.length) throw new Error('Kraken futures sent no candles');
   return j.candles.map((x) => ({ t: x.time / 1000, o: +x.open, h: +x.high, l: +x.low, c: +x.close, v: +x.volume || 0 }));
 }
 // list = [[interval, bars, wantVolume? (true, or how many of the newest bars need volume)], ...] → { src: 'futures' | 'spot', c: [candles per interval] }
+let futDownUntil = 0;                                   // futures refused: don't ask again for 6 h (saves time on every run)
 async function getCandles(market, list) {
   const m = MARKET[market];
   try {
+    if (Date.now() < futDownUntil) throw new Error('futures skipped (refused earlier)');
     const jobs = list.map(([iv, bars]) => futOhlc(m.fut, iv, bars));
     const vi = list.findIndex((x) => x[2]);
     const tr = vi >= 0 ? futOhlc(m.fut, list[vi][0], typeof list[vi][2] === 'number' ? list[vi][2] : list[vi][1], 'trade').catch(() => []) : null;
@@ -656,16 +671,25 @@ async function getCandles(market, list) {
     if (tr) { const vol = new Map((await tr).map((x) => [x.t, x.v])); for (const x of c[vi]) x.v = vol.get(x.t) || 0; }
     return { src: 'futures', c };
   } catch (e) {
-    return { src: 'spot', c: await Promise.all(list.map(([iv, bars]) => ohlc(m.pair, iv, bars, m.ac))) };
+    if (/Kraken (5\d\d|4\d\d)/.test(e.message)) futDownUntil = Date.now() + 6 * 3600e3;
+    try { return { src: 'spot', c: await Promise.all(list.map(([iv, bars]) => ohlc(m.pair, iv, bars, m.ac))) }; }
+    catch (e2) { throw new Error(`no prices for ${market}: futures said "${e.message}", spot said "${e2.message}"`); }
   }
 }
 
+// When Kraken's gold index can't be read, gold prices in alerts are PAXG (the gold token): say so, the % distances still hold.
+function spotNote(msgs, market, src, scale) {
+  if (market !== 'gold' || src !== 'spot' || scale !== 1) return msgs;
+  return msgs.map((t) => t + '\n<i>Prices are Kraken PAXG (≈ gold). On Kraken gold, use the % distances.</i>');
+}
+
 async function indexPrice(product) {
+  if (Date.now() < futDownUntil) return NaN;
   try {
-    const j = await (await fetch(`https://futures.kraken.com/derivatives/api/v3/tickers/${product}`)).json();
+    const j = await kjson(`${FUT_HOST}/derivatives/api/v3/tickers/${product}`);
     const p = +(j.ticker.indexPrice || j.ticker.markPrice || j.ticker.last);
     return p > 0 ? p : NaN;
-  } catch (e) { return NaN; }
+  } catch (e) { if (/Kraken (5\d\d|4\d\d)/.test(e.message)) futDownUntil = Date.now() + 6 * 3600e3; return NaN; }
 }
 
 async function tg(env, chatId, text) {
@@ -727,8 +751,8 @@ async function check(market, env, force) {
     (t.state === 'enter' ? `TP15 ${t.dir === 1 ? 'BUY' : 'SELL'} window open` : t.state === 'missed' ? 'TP15 trade running (missed)' :
       t.trendUp ? `TP15 waiting · BUY above ${fmt(t.trigHigh)}` : t.trendDn ? `TP15 waiting · SELL below ${fmt(t.trigLow)}` : 'TP15 waiting') +
     (r.trend.on ? ` · 50-day trend ${r.trend.side === 1 ? 'up' : r.trend.side === -1 ? 'down' : 'unknown'}` : '') +
-    (src === 'futures' ? ` · <i>${m.fut} futures prices</i>` : ' · <i>spot prices (futures unreachable)</i>');
-  return { msgs, status };
+    (src === 'futures' ? ` · <i>${m.fut} futures prices</i>` : ' · <i>spot prices (Kraken futures refuse Cloudflare)</i>');
+  return { msgs: spotNote(msgs, market, src, scale), status };
 }
 
 // Breakout brains (gold and BTC): their own run, 720 × 15m candles like the app, so open trades are seen the same way
@@ -757,7 +781,28 @@ async function checkBrk(market, env, force) {
 
   const status = `<b>${m.label} breakouts</b>: 50-day trend ${b.side === 1 ? 'up' : b.side === -1 ? 'down' : 'unknown'} · ` +
     [[b.day, 'Day'], [b.two, '2-day']].filter(([x]) => x.on).map(([x, nm]) => `${nm} ${x.open ? (x.open.dir === 1 ? 'long' : 'short') + ' running' : x.state === 'done' ? 'done for today' : x.state === 'waiting' ? (b.side === 1 ? 'BUY above ' + fmt(x.up) : 'SELL below ' + fmt(x.dn)) : x.state}`).join(' · ');
-  return { msgs, status };
+  return { msgs: spotNote(msgs, market, src, scale), status };
+}
+
+// If Kraken can't be reached for 45 minutes, tell the phones once (then at most every 12 h), and again when it's back.
+// KV is written only when this changes, so it stays far inside the free plan's daily writes.
+async function health(env, subs, err) {
+  if (!env.TP) return;
+  try {
+    const now = Math.floor(Date.now() / 1000), raw = await env.TP.get('health'), h = raw ? JSON.parse(raw) : null;
+    if (!err) {
+      if (h) {
+        await env.TP.delete('health');
+        if (h.told) await pushOut(env, subs, null, ['✅ <b>TrendPulse alerts are back</b>\nThe watcher can read Kraken prices again.']);
+      }
+      return;
+    }
+    if (!h) { await env.TP.put('health', JSON.stringify({ since: now, err: String(err.message).slice(0, 140) })); return; }
+    if (now - h.since >= 2700 && (!h.told || now - h.told >= 43200)) {
+      await pushOut(env, subs, null, [`⚠️ <b>TrendPulse alerts are paused</b>\nThe watcher hasn't been able to read Kraken prices since ${new Date(h.since * 1000).toISOString().slice(11, 16)} UTC, so no signal alerts can go out. The app itself still works.`]);
+      await env.TP.put('health', JSON.stringify({ ...h, told: now }));
+    }
+  } catch (e) { console.error('health note failed: ' + e.message); }
 }
 
 // ═══════════════ Phone notifications (Web Push) ═══════════════
@@ -883,7 +928,7 @@ async function checkV3(market, env, force) {
   }
   const status = `<b>${m.label} TP 4H</b>: ` + (v.state === 'waiting' ? 'waiting for a signal' :
     `${side(tr.d)} ${v.state === 'enter' ? 'entry window open' : 'running'} · stop ${fmt(tr.sl)} · target ${fmt(tr.tp)}`);
-  return { msgs: force && !msgs.length ? [] : msgs, status };
+  return { msgs: spotNote(force && !msgs.length ? [] : msgs, market, src, scale), status };
 }
 
 // Position size so that a stop-out costs exactly the risk, Kraken fees included
@@ -906,8 +951,9 @@ export default {
     const cron = String(event.cron).trim(), now = Math.floor(Date.now() / 1000);
     const first = cron[0] === '*' ? ({ 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7' })[new Date(event.scheduledTime || Date.now()).getUTCMinutes() % 15] : cron[0];
     if (!first) return;
+    let subs0 = [];
     ctx.waitUntil((async () => {
-      const subs = await readSubs(env);
+      const subs = subs0 = await readSubs(env);
       const wantTg = (mk) => tgOn(env) && marketsFor(env).includes(mk);
       const wants = (mk) => wantTg(mk) || subs.some((s) => (s.markets || []).includes(mk));
       const deliver = async (mk, msgs) => {
@@ -931,7 +977,7 @@ export default {
       }
       const market = Object.keys(MARKET).find((k) => MARKET[k].min === first);
       if (market && wants(market)) await deliver(market, (await check(market, env, false)).msgs);
-    })());
+    })().then(() => health(env, subs0, null), (e) => { console.error('watcher job ' + first + ' failed: ' + e.message); return health(env, subs0, e); }));
   },
 
   async fetch(req, env) {
@@ -943,8 +989,10 @@ export default {
       const from = Math.max(0, Math.floor(+url.searchParams.get('from') || 0));
       const cors = { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'content-type': 'application/json' };
       try {
-        const r = await fetch(`https://futures.kraken.com/api/charts/v1/${k[1]}/${k[2]}/${k[3]}${from ? '?from=' + from : ''}`);
-        return new Response(r.body, { status: r.status, headers: cors });
+        const r = await fetch(`${FUT_HOST}/api/charts/v1/${k[1]}/${k[2]}/${k[3]}${from ? '?from=' + from : ''}`, { headers: KH });
+        const t = await r.text();
+        if (!r.ok || t[0] !== '{') return new Response(JSON.stringify({ error: `Kraken futures ${r.status}` }), { status: 502, headers: cors });
+        return new Response(t, { status: 200, headers: cors });
       } catch (e) { return new Response('{"error":"Kraken futures unreachable"}', { status: 502, headers: cors }); }
     }
 
